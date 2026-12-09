@@ -4,6 +4,29 @@ import Link from "next/link";
 import { SiteFooter, SiteHeader } from "../components/site-chrome";
 import { apiGet } from "../lib/server-content";
 import { resolveMediaUrl } from "../lib/api";
+import { getLocale } from "../lib/locale";
+import { t } from "../lib/i18n";
+
+const words = {
+  en: {
+    title: "Smart Products for Everyday Operations",
+    intro: "Discover smart electronic products designed and manufactured in Ethiopia for parking, workplaces, schools, and facility operations.",
+    catalog: "Product catalog",
+    ctaTitle: "Find the Right Product for Your Needs",
+    ctaBody: "Tell us about your organization and requirements. Our team can help you explore the product options and discuss next steps.",
+    ctaButton: "Contact CIKETTECH",
+    support: "Contact support",
+  },
+  am: {
+    title: "ለዕለት ተዕለት ሥራ ብልህ ምርቶች",
+    intro: "በኢትዮጵያ ውስጥ ለመኪና ማቆሚያ፣ ለሥራ ቦታዎች፣ ለትምህርት ቤቶች እና ለተቋማት አስተዳደር የተነደፉ እና የተመረቱ ብልህ የኤሌክትሮኒክስ ምርቶችን ያግኙ።",
+    catalog: "የምርት ካታሎግ",
+    ctaTitle: "ለፍላጎትዎ ትክክለኛውን ምርት ያግኙ",
+    ctaBody: "ስለ ድርጅትዎ እና ስለ ፍላጎቶችዎ ይንገሩን። ቡድናችን የምርት አማራጮችን እንዲመለከቱ እና ቀጣይ እርምጃዎችን እንዲወያዩ ሊረዳዎ ይችላል።",
+    ctaButton: "CIKETTECHን ያግኙ",
+    support: "ድጋፍ ያግኙ",
+  },
+};
 
 export const metadata: Metadata = {
   title: "Products | CIKETTECH",
@@ -27,7 +50,8 @@ function SupportIcon() {
 }
 
 export default async function ProductsPage() {
-  const products = await apiGet<ProductSummary[]>("/api/products");
+  const [products, locale] = await Promise.all([apiGet<ProductSummary[]>("/api/products"), getLocale()]);
+  const w = words[locale];
 
   return (
     <main>
@@ -35,16 +59,13 @@ export default async function ProductsPage() {
 
       <section className="products-page-hero">
         <p>
-          <Link href="/">Home</Link> / <span>Products</span>
+          <Link href="/">{t(locale, "home")}</Link> / <span>{t(locale, "products")}</span>
         </p>
-        <h1>Smart Products for Everyday Operations</h1>
-        <div>
-          Discover smart electronic products designed and manufactured in
-          Ethiopia for parking, workplaces, schools, and facility operations.
-        </div>
+        <h1>{w.title}</h1>
+        <div>{w.intro}</div>
       </section>
 
-      <section className="catalog-section" aria-label="Product catalog">
+      <section className="catalog-section" aria-label={w.catalog}>
         <div className="catalog-grid">
           {products.map((product) => {
             const href = `/products/${product.slug}`;
@@ -57,6 +78,9 @@ export default async function ProductsPage() {
                     fill
                     style={{ objectFit: "contain" }}
                     sizes="(max-width: 768px) 100vw, 50vw"
+                    // Admin-added products may use any image host; skip the
+                    // optimizer for remote URLs so an unlisted host can't break the page.
+                    unoptimized={/^https?:\/\//.test(resolveMediaUrl(product.image))}
                   />
                 </div>
                 <div className="catalog-content">
@@ -64,10 +88,10 @@ export default async function ProductsPage() {
                   <p>{product.summary}</p>
                   <div className="catalog-actions">
                     <Link className="primary-button compact" href={href}>
-                      View Details
+                      {t(locale, "viewDetails")}
                     </Link>
                     <Link className="text-action" href={`${href}#quote`}>
-                      Request a Quote
+                      {t(locale, "requestAQuote")}
                     </Link>
                   </div>
                 </div>
@@ -78,13 +102,10 @@ export default async function ProductsPage() {
       </section>
 
       <section className="products-cta">
-        <h2>Find the Right Product for Your Needs</h2>
-        <p>
-          Tell us about your organization and requirements. Our team can help
-          you explore the product options and discuss next steps.
-        </p>
+        <h2>{w.ctaTitle}</h2>
+        <p>{w.ctaBody}</p>
         <Link className="primary-button" href="/contact">
-          Contact CIKETTECH
+          {w.ctaButton}
         </Link>
       </section>
 
@@ -93,7 +114,7 @@ export default async function ProductsPage() {
       <Link
         className="support-fab"
         href="/contact"
-        aria-label="Contact support"
+        aria-label={w.support}
       >
         <SupportIcon />
       </Link>

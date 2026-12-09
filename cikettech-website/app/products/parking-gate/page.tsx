@@ -67,7 +67,7 @@ export default async function ParkingGatePage() {
 
       <section className="capabilities-section">
         <div className="section-heading">
-          <h2>Designed for a More Organized Parking Entry</h2>
+          <h2>{locale === "am" ? "ለተደራጀ የመኪና ማቆሚያ መግቢያ የተነደፈ" : "Designed for a More Organized Parking Entry"}</h2>
         </div>
 
         <div className="capabilities-grid">
@@ -176,12 +176,11 @@ export default async function ParkingGatePage() {
         <div className="section-heading">
           <h2>{t(locale, "requestAQuote", translations)}</h2>
           <p>
-            Tell us about your entrance, parking layout, and access requirements.
-            Our team can help you assess a suitable setup for your facility.
+            {locale === "am" ? "ስለ መግቢያዎ፣ የመኪና ማቆሚያ አቀማመጥዎ እና የመዳረሻ ፍላጎቶችዎ ይንገሩን። ቡድናችን ለተቋምዎ የሚስማማ አደረጃጀት እንዲገመግሙ ሊረዳዎ ይችላል።" : "Tell us about your entrance, parking layout, and access requirements. Our team can help you assess a suitable setup for your facility."}
           </p>
         </div>
         <div className="quote-card-wrapper">
-          <QuoteForm defaultProduct={product.name} />
+          <QuoteForm defaultProduct={product.name} locale={locale} />
         </div>
       </section>
 

@@ -40,7 +40,7 @@ export default async function BiometricAttendancePage() {
 
       <section className="product-hero">
         <div className="product-hero-copy">
-          <p className="eyebrow">Staff Attendance and Timekeeping</p>
+          <p className="eyebrow">{locale === "am" ? "የሠራተኞች ክትትል እና የሰዓት አያያዝ" : "Staff Attendance and Timekeeping"}</p>
           <h1>{product.name}</h1>
           <p>{product.description}</p>
           <div className="hero-actions">
@@ -67,8 +67,8 @@ export default async function BiometricAttendancePage() {
 
       <section className="capabilities-section">
         <div className="section-heading">
-          <h2>Attendance System Features</h2>
-          <p>Explore the system&apos;s attendance-recording and management capabilities.</p>
+          <h2>{locale === "am" ? "የክትትል ስርዓቱ ገጽታዎች" : "Attendance System Features"}</h2>
+          <p>{locale === "am" ? "የስርዓቱን የመገኘት መመዝገቢያ እና የአስተዳደር ችሎታዎች ይመልከቱ።" : "Explore the system's attendance-recording and management capabilities."}</p>
         </div>
 
         <div className="capabilities-grid">
@@ -164,12 +164,12 @@ export default async function BiometricAttendancePage() {
               <h3>{integration.title}</h3>
               <p>{integration.description}</p>
               <Link className="text-action" href="/technology">
-                Explore Our Technology
+                {locale === "am" ? "ቴክኖሎጂያችንን ይመልከቱ" : "Explore Our Technology"}
               </Link>
             </article>
           )}
 
-          <div className="cap-placeholder">System Overview</div>
+          <div className="cap-placeholder">{locale === "am" ? "የስርዓቱ አጠቃላይ እይታ" : "System Overview"}</div>
         </div>
       </section>
 
@@ -268,12 +268,11 @@ export default async function BiometricAttendancePage() {
         <div className="section-heading">
           <h2>{t(locale, "requestAQuote", translations)}</h2>
           <p>
-            Share your workplace or institution&apos;s attendance requirements so we
-            can discuss the right next step.
+            {locale === "am" ? "ትክክለኛውን ቀጣይ እርምጃ እንድንወያይ የሥራ ቦታዎን ወይም የተቋምዎን የክትትል ፍላጎቶች ያጋሩን።" : "Share your workplace or institution's attendance requirements so we can discuss the right next step."}
           </p>
         </div>
         <div className="quote-card-wrapper">
-          <DeploymentQuoteForm />
+          <DeploymentQuoteForm locale={locale} />
         </div>
       </section>
 

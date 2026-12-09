@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { MailIcon, LockIcon, EyeIcon, EyeOffIcon, ArrowRightIcon } from "../../components/admin-icons";
 import { setAdminToken } from "../../lib/api";
+import { homePathFor } from "../../lib/permissions";
 
 export default function LoginForm() {
   const router = useRouter();
@@ -30,7 +31,7 @@ export default function LoginForm() {
         return;
       }
       setAdminToken(data.token);
-      router.push("/admin/dashboard");
+      router.push(homePathFor(data.user?.role ?? ""));
     } catch {
       setError("Could not reach the server. Please try again.");
     } finally {

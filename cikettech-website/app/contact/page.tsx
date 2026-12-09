@@ -3,6 +3,7 @@ import React from "react";
 import { SiteFooter, SiteHeader } from "../components/site-chrome";
 import ContactForm from "./ContactForm";
 import { apiGet } from "../lib/server-content";
+import { getLocale } from "../lib/locale";
 
 export const metadata: Metadata = {
   title: "Contact | CIKETTECH",
@@ -16,7 +17,7 @@ type ContactData = {
 };
 
 export default async function ContactPage() {
-  const data = await apiGet<ContactData>("/api/contact");
+  const [data, locale] = await Promise.all([apiGet<ContactData>("/api/contact"), getLocale()]);
 
   return (
     <main>
@@ -61,7 +62,7 @@ export default async function ContactPage() {
           </aside>
 
           <div className="contact-form-card">
-            <ContactForm />
+            <ContactForm locale={locale} />
           </div>
         </div>
       </section>

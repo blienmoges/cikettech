@@ -1,4 +1,5 @@
 const express = require("express");
+const { permissionsFor } = require("../../utils/permissions");
 const { findUser, verifyPassword, updatePassword } = require("../../data/admin/users");
 const { createResetToken, consumeResetToken } = require("../../data/admin/passwordResets");
 const { signToken, requireAuth } = require("../../middleware/auth");
@@ -53,7 +54,7 @@ router.post("/reset-password", (req, res) => {
 });
 
 router.get("/me", requireAuth, (req, res) => {
-  res.json({ user: req.user });
+  res.json({ user: req.user, permissions: permissionsFor(req.user.role) });
 });
 
 router.put("/password", requireAuth, (req, res) => {

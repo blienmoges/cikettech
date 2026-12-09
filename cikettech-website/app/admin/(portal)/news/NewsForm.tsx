@@ -14,6 +14,7 @@ import {
   CloseIcon,
 } from "../../../components/admin-icons";
 import EditorToolbar from "../EditorToolbar";
+import AmharicFields from "../AmharicFields";
 import FileDropzone from "../FileDropzone";
 import { useRouter } from "next/navigation";
 import { adminFetch, resolveMediaUrl } from "../../../lib/api";
@@ -27,6 +28,9 @@ type Article = {
   date?: string;
   category?: string;
   image?: string;
+  title_am?: string;
+  summary_am?: string;
+  content_am?: string;
 };
 
 export default function NewsForm({ article }: { article?: Article }) {
@@ -36,6 +40,9 @@ export default function NewsForm({ article }: { article?: Article }) {
   const [title, setTitle] = useState(article?.title ?? "");
   const [summary, setSummary] = useState(article?.summary ?? "");
   const [content, setContent] = useState(article?.content ?? "");
+  const [titleAm, setTitleAm] = useState(article?.title_am ?? "");
+  const [summaryAm, setSummaryAm] = useState(article?.summary_am ?? "");
+  const [contentAm, setContentAm] = useState(article?.content_am ?? "");
   const contentRef = useRef<HTMLTextAreaElement>(null);
   const [status, setStatus] = useState(article?.status ?? "Draft");
   const [pubDate, setPubDate] = useState("");
@@ -61,8 +68,11 @@ export default function NewsForm({ article }: { article?: Article }) {
       content,
       status: nextStatus,
       category,
+      title_am: titleAm.trim(),
+      summary_am: summaryAm.trim(),
+      content_am: contentAm.trim(),
       en: "Complete",
-      am: "Draft",
+      am: titleAm.trim() && summaryAm.trim() && contentAm.trim() ? "Complete" : titleAm.trim() || summaryAm.trim() || contentAm.trim() ? "Draft" : "Pending Translation",
       image,
       date: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
     };
@@ -154,6 +164,14 @@ export default function NewsForm({ article }: { article?: Article }) {
               onChange={(e) => setContent(e.target.value)}
             />
           </div>
+
+          <AmharicFields
+            fields={[
+              { key: "title", label: "Title (Amharic)", value: titleAm, onChange: setTitleAm },
+              { key: "summary", label: "Summary (Amharic)", value: summaryAm, onChange: setSummaryAm, multiline: true, rows: 3 },
+              { key: "content", label: "Main content (Amharic)", value: contentAm, onChange: setContentAm, multiline: true, rows: 10 },
+            ]}
+          />
         </div>
 
         <div className="admin-side-col">

@@ -6,6 +6,17 @@ import { adminFetch, getCurrentUser } from "../../../lib/api";
 
 type User = { email: string; name: string; role: string };
 
+// Keep in sync with ROLES in cikettech-backend/src/utils/permissions.js.
+const ROLE_OPTIONS = ["Editor", "Sales", "Warehouse", "HR", "Accountant", "Administrator"];
+const ROLE_HELP: Record<string, string> = {
+  Administrator: "Everything, including deletion, users, settings, and audit logs.",
+  Editor: "Website content and day-to-day records; no finance, payroll, or deletion.",
+  Sales: "Customers, sales, business projects; can view invoices.",
+  Warehouse: "Inventory, warehouses, transfers, suppliers, purchase orders.",
+  HR: "Employees, attendance, leave, payroll preparation.",
+  Accountant: "Invoices, payments, expenses, P&L; approves purchases and payroll.",
+};
+
 export default function UsersClient() {
   const [loading, setLoading] = useState(true);
   const [forbidden, setForbidden] = useState(false);
@@ -144,9 +155,9 @@ export default function UsersClient() {
             <label>
               Role
               <select value={role} onChange={(e) => setRole(e.target.value)}>
-                <option>Editor</option>
-                <option>Administrator</option>
+                {ROLE_OPTIONS.map((option) => <option key={option}>{option}</option>)}
               </select>
+              <small className="ent-muted" style={{ textTransform: "none", letterSpacing: "normal" }}>{ROLE_HELP[role]}</small>
             </label>
           </div>
           <button type="submit" className="primary-button admin-new-btn" disabled={saving} style={{ marginTop: 16 }}>
@@ -176,8 +187,7 @@ export default function UsersClient() {
                   <td>{u.email}</td>
                   <td>
                     <select value={u.role} onChange={(e) => changeRole(u, e.target.value)} className="admin-type-select">
-                      <option>Editor</option>
-                      <option>Administrator</option>
+                      {ROLE_OPTIONS.map((option) => <option key={option}>{option}</option>)}
                     </select>
                   </td>
                   <td>

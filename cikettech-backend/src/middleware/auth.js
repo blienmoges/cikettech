@@ -1,4 +1,6 @@
 const jwt = require("jsonwebtoken");
+const { findUser } = require("../data/admin/users");
+const { isRole } = require("../utils/permissions");
 
 const JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET) {
@@ -21,12 +23,18 @@ function requireAuth(req, res, next) {
   const header = req.headers.authorization || "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : null;
   if (!token) return res.status(401).json({ error: "Authentication required." });
+  let claims;
   try {
-    req.user = verifyToken(token);
-    next();
+    claims = verifyToken(token);
   } catch {
-    res.status(401).json({ error: "Invalid or expired session. Please log in again." });
+    return res.status(401).json({ error: "Invalid or expired session. Please log in again." });
   }
+  const user = findUser(claims.email);
+  if (!user || !isRole(user.role)) {
+    return res.status(401).json({ error: "Invalid or expired session. Please log in again." });
+  }
+  req.user = { email: user.email, name: user.name, role: user.role };
+  next();
 }
 
 /** Requires a valid bearer token only for methods that change data; GET stays public. */

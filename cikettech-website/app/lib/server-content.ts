@@ -18,7 +18,10 @@ export async function apiGet<T>(path: string): Promise<T> {
   const separator = path.includes("?") ? "&" : "?";
   const res = await fetch(`${getServerApiBase()}${path}${separator}lang=${locale}`, {
     headers: session ? { Authorization: `Bearer ${session}` } : undefined,
-    ...(path.startsWith("/api/admin") ? { cache: "no-store" as const } : { next: { revalidate: 60 } }),
+    // Products are fetched fresh so items published in the admin appear immediately.
+    ...(path.startsWith("/api/admin") || path.startsWith("/api/products")
+      ? { cache: "no-store" as const }
+      : { next: { revalidate: 60 } }),
   });
   if (!res.ok) {
     throw new Error(`Backend request failed: GET ${path} -> ${res.status}`);

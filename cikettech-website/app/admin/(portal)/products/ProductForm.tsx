@@ -15,6 +15,7 @@ import {
   PlusIcon,
 } from "../../../components/admin-icons";
 import FileDropzone from "../FileDropzone";
+import AmharicFields from "../AmharicFields";
 import { adminFetch, resolveMediaUrl } from "../../../lib/api";
 
 type Product = {
@@ -27,6 +28,9 @@ type Product = {
   benefits: string[];
   status: string;
   image?: string;
+  name_am?: string;
+  snippet_am?: string;
+  description_am?: string;
 };
 
 const emptyProduct: Product = {
@@ -46,6 +50,9 @@ export default function ProductForm({ product }: { product?: Product }) {
   const [name, setName] = useState(initial.name);
   const [snippet, setSnippet] = useState(initial.snippet);
   const [description, setDescription] = useState(initial.description);
+  const [nameAm, setNameAm] = useState(initial.name_am ?? "");
+  const [snippetAm, setSnippetAm] = useState(initial.snippet_am ?? "");
+  const [descriptionAm, setDescriptionAm] = useState(initial.description_am ?? "");
   const [features, setFeatures] = useState(initial.features);
   const [benefits, setBenefits] = useState(initial.benefits);
   const [status, setStatus] = useState(initial.status);
@@ -78,8 +85,11 @@ export default function ProductForm({ product }: { product?: Product }) {
       benefits,
       status: nextStatus,
       code: initial.code || `PRD-${Math.floor(Math.random() * 900 + 100)}`,
+      name_am: nameAm.trim(),
+      snippet_am: snippetAm.trim(),
+      description_am: descriptionAm.trim(),
       english: "Complete",
-      amharic: "Draft",
+      amharic: nameAm.trim() && snippetAm.trim() && descriptionAm.trim() ? "Complete" : nameAm.trim() || snippetAm.trim() || descriptionAm.trim() ? "In Progress" : "Draft",
       image,
       updated: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
     };
@@ -148,6 +158,14 @@ export default function ProductForm({ product }: { product?: Product }) {
               <textarea rows={5} value={description} onChange={(e) => setDescription(e.target.value)} />
             </label>
           </div>
+
+          <AmharicFields
+            fields={[
+              { key: "name", label: "Product name (Amharic)", value: nameAm, onChange: setNameAm },
+              { key: "snippet", label: "Short description (Amharic)", value: snippetAm, onChange: setSnippetAm, multiline: true, rows: 2 },
+              { key: "description", label: "Full description (Amharic)", value: descriptionAm, onChange: setDescriptionAm, multiline: true, rows: 5 },
+            ]}
+          />
 
           <div className="admin-card">
             <h3>

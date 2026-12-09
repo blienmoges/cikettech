@@ -3,7 +3,31 @@
 import React, { useState } from "react";
 import { API_BASE } from "../../lib/api";
 
-export default function SchoolBellQuoteForm() {
+// Option values stay in English for the inquiry records; labels are translated.
+const ZONES = [
+  { value: "1 - 5 Zones", am: "1 - 5 ዞኖች" },
+  { value: "6 - 15 Zones", am: "6 - 15 ዞኖች" },
+  { value: "16 - 40 Zones", am: "16 - 40 ዞኖች" },
+  { value: "40+ Zones", am: "ከ40 በላይ ዞኖች" },
+];
+const CAMPUSES = [
+  { value: "Single Building", am: "አንድ ሕንፃ" },
+  { value: "Multi-Building Campus", am: "ብዙ ሕንፃዎች ያሉት ግቢ" },
+  { value: "District-Wide", am: "በወረዳ/ክፍለ ከተማ ደረጃ" },
+];
+const text = {
+  en: {
+    organization: "Organization Name", email: "Contact Email", phone: "Phone Number", zones: "Number of Zones",
+    campus: "Campus Type", details: "Project Details", thanks: "Thanks! Your quote request has been submitted.", submitting: "Submitting...", submit: "Submit Request", failed: "Could not submit your request. Please try again.",
+  },
+  am: {
+    organization: "የድርጅቱ ስም", email: "የመገናኛ ኢሜይል", phone: "ስልክ ቁጥር", zones: "የዞኖች ብዛት",
+    campus: "የግቢ ዓይነት", details: "የፕሮጀክቱ ዝርዝር", thanks: "እናመሰግናለን! የዋጋ ጥያቄዎ ተልኳል።", submitting: "በመላክ ላይ...", submit: "ጥያቄውን ላክ", failed: "ጥያቄዎን መላክ አልተቻለም። እባክዎ እንደገና ይሞክሩ።",
+  },
+};
+
+export default function SchoolBellQuoteForm({ locale = "en" }: { locale?: "en" | "am" }) {
+  const t = text[locale];
   const [values, setValues] = useState({
     organization: "",
     email: "",
@@ -38,10 +62,10 @@ export default function SchoolBellQuoteForm() {
         }),
       });
       if (!res.ok) throw new Error("Request failed");
-      alert("Thanks! Your quote request has been submitted.");
+      alert(t.thanks);
       setValues((v) => ({ ...v, organization: "", email: "", phone: "", details: "" }));
     } catch {
-      alert("Could not submit your request. Please try again.");
+      alert(t.failed);
     } finally {
       setSubmitting(false);
     }
@@ -51,47 +75,42 @@ export default function SchoolBellQuoteForm() {
     <form className="quote-form uc" onSubmit={onSubmit}>
       <div className="field-row">
         <label>
-          Organization Name
+          {t.organization}
           <input name="organization" value={values.organization} onChange={onChange} />
         </label>
         <label>
-          Contact Email
+          {t.email}
           <input name="email" type="email" value={values.email} onChange={onChange} />
         </label>
         <label>
-          Phone Number
+          {t.phone}
           <input name="phone" type="tel" required value={values.phone} onChange={onChange} placeholder="+251 9XX XXX XXX" />
         </label>
       </div>
 
       <div className="field-row">
         <label>
-          Number of Zones
+          {t.zones}
           <select name="zones" value={values.zones} onChange={onChange}>
-            <option>1 - 5 Zones</option>
-            <option>6 - 15 Zones</option>
-            <option>16 - 40 Zones</option>
-            <option>40+ Zones</option>
+            {ZONES.map((option) => <option key={option.value} value={option.value}>{locale === "am" ? option.am : option.value}</option>)}
           </select>
         </label>
         <label>
-          Campus Type
+          {t.campus}
           <select name="campus" value={values.campus} onChange={onChange}>
-            <option>Single Building</option>
-            <option>Multi-Building Campus</option>
-            <option>District-Wide</option>
+            {CAMPUSES.map((option) => <option key={option.value} value={option.value}>{locale === "am" ? option.am : option.value}</option>)}
           </select>
         </label>
       </div>
 
       <label>
-        Project Details
+        {t.details}
         <textarea name="details" value={values.details} onChange={onChange} />
       </label>
 
       <div className="form-actions">
         <button className="primary-button" type="submit" disabled={submitting}>
-          {submitting ? "Submitting..." : "Submit Request"}
+          {submitting ? t.submitting : t.submit}
         </button>
       </div>
     </form>

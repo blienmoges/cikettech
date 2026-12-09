@@ -26,12 +26,12 @@ export default function LangButton({ className, locale }: { className?: string; 
   }
 
   return (
-    <label className={`language-select ${className ?? ""}`} title="Choose language">
+    <label className={`language-select ${className ?? ""}`} title={selectedLocale === "am" ? "ቋንቋ ይምረጡ" : "Choose language"}>
       <GlobeIcon />
-      <span className="sr-only">Language</span>
-      <select value={selectedLocale} onChange={(event) => changeLocale(event.target.value as Locale)} aria-label="Choose language">
+      <span className="sr-only">{selectedLocale === "am" ? "ቋንቋ" : "Language"}</span>
+      <select value={selectedLocale} onChange={(event) => changeLocale(event.target.value as Locale)} aria-label={selectedLocale === "am" ? "ቋንቋ ይምረጡ" : "Choose language"}>
         <option value="en">English</option>
-        <option value="am">Amharic</option>
+        <option value="am" lang="am">አማርኛ</option>
       </select>
     </label>
   );

@@ -70,14 +70,15 @@ password: CikettechAdmin!2024
 ```
 
 From there you can manage Products, News, Projects, Awards, Images,
-Downloads, Languages, Customer Inquiries, Analytics, Users, and the AI
-Knowledge Base — all of it backed by the real database in
-`cikettech-backend`, not mock data.
+Downloads, Languages, Customer Inquiries, Analytics, Users, the AI
+Knowledge Base, and enterprise Customers, Inventory, Suppliers, Purchases, Sales,
+Business Projects, Employees, Reports, and Administrator-only Audit Logs
+— all backed by the real database in `cikettech-backend`, not mock data.
 
-Two roles exist: **Administrator** (full access, including deleting content
-and managing other users) and **Editor** (can create and edit everything
-except delete it, and can't see the Users page). Manage accounts from
-`/admin/users`. The admin portal also has its own dark mode (toggle in the
+Two roles exist: **Administrator** (full access, including deleting content,
+managing users, and viewing audit logs) and **Editor** (can create and edit
+enterprise records but cannot delete them or access Users and Audit Logs).
+Manage accounts from `/admin/users`. The admin portal also has its own dark mode (toggle in the
 topbar) — the public site doesn't, by design (see Known gaps).
 
 ## Bilingual content (English / Amharic)

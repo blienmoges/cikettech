@@ -60,7 +60,15 @@ export async function adminFetch(path: string, options: RequestInit = {}): Promi
     ...(options.headers || {}),
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
   };
-  const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  // Accept either "/api/admin/..." or a full backend URL (some callers pass one).
+  const relative = path.startsWith(API_BASE) ? path.slice(API_BASE.length) : path;
+  // In the browser, go through the portal's same-origin relay
+  // (app/api/backend/[...path]/route.ts) so CORS and the portal's port don't
+  // matter. On the server, call the backend directly.
+  const url = typeof window === "undefined"
+    ? `${getServerApiBase()}${relative}`
+    : `/api/backend${relative}`;
+  const res = await fetch(url, { ...options, headers });
   if (res.status === 401 && typeof window !== "undefined") {
     clearAdminToken();
     window.location.href = "/admin/login";

@@ -43,9 +43,15 @@ const categories = ["Customer Support", "Partnerships", "General"];
 const submissions = [];
 let nextId = 1;
 
+// Address lines shown to Amharic visitors (the map query stays in English for map search).
+const globalHqAm = ["ቦሌ መንገድ፣ ሚሊኒየም ቢዝነስ ፓርክ", "አዲስ አበባ፣ ኢትዮጵያ"];
+
 function getContactPage(lang) {
   const localized = content[lang] || content.en;
-  return { ...localized, info, categories };
+  const localizedInfo = lang === "am"
+    ? { ...info, globalHq: globalHqAm, avgResponseLatency: "< 4 ሰዓት" }
+    : info;
+  return { ...localized, info: localizedInfo, categories };
 }
 
 function submitContactForm({ firstName, lastName, email, company, message, category }) {

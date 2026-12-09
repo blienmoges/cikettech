@@ -12,6 +12,7 @@ import {
   PlusIcon,
 } from "../../../components/admin-icons";
 import EditorToolbar from "../EditorToolbar";
+import AmharicFields from "../AmharicFields";
 import FileDropzone from "../FileDropzone";
 import { useRouter } from "next/navigation";
 import { adminFetch, resolveMediaUrl } from "../../../lib/api";
@@ -24,6 +25,9 @@ type Project = {
   status: string;
   visibility: string;
   image?: string;
+  title_am?: string;
+  summary_am?: string;
+  description_am?: string;
 };
 
 export default function ProjectForm({ project }: { project?: Project }) {
@@ -33,6 +37,9 @@ export default function ProjectForm({ project }: { project?: Project }) {
   const [title, setTitle] = useState(project?.title ?? "");
   const [summary, setSummary] = useState(project?.summary ?? "");
   const [description, setDescription] = useState(project?.description ?? "");
+  const [titleAm, setTitleAm] = useState(project?.title_am ?? "");
+  const [summaryAm, setSummaryAm] = useState(project?.summary_am ?? "");
+  const [descriptionAm, setDescriptionAm] = useState(project?.description_am ?? "");
   const descriptionRef = useRef<HTMLTextAreaElement>(null);
   const [status, setStatus] = useState(project?.status ?? "Draft");
   const [visibility, setVisibility] = useState(project?.visibility ?? "Public");
@@ -50,8 +57,11 @@ export default function ProjectForm({ project }: { project?: Project }) {
       description,
       status: nextStatus,
       visibility,
+      title_am: titleAm.trim(),
+      summary_am: summaryAm.trim(),
+      description_am: descriptionAm.trim(),
       en: "Complete",
-      am: "Draft",
+      am: titleAm.trim() && summaryAm.trim() ? "Complete" : titleAm.trim() || summaryAm.trim() || descriptionAm.trim() ? "Draft" : "Pending Translation",
       image,
       updated: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
     };
@@ -139,6 +149,14 @@ export default function ProjectForm({ project }: { project?: Project }) {
               onChange={(e) => setDescription(e.target.value)}
             />
           </div>
+
+          <AmharicFields
+            fields={[
+              { key: "title", label: "Project title (Amharic)", value: titleAm, onChange: setTitleAm },
+              { key: "summary", label: "Summary (Amharic)", value: summaryAm, onChange: setSummaryAm, multiline: true, rows: 3 },
+              { key: "description", label: "Full description (Amharic)", value: descriptionAm, onChange: setDescriptionAm, multiline: true, rows: 10 },
+            ]}
+          />
         </div>
 
         <div className="admin-side-col">

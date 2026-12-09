@@ -1,15 +1,22 @@
 import Link from "next/link";
 import Image from "next/image";
 import LangButton from "./LangButton";
+import { t } from "../lib/i18n";
+import type { Locale } from "../lib/locale";
 
 const navItems = [
-  { label: "Home", href: "/" },
-  { label: "Products", href: "/products" },
-  { label: "Technology", href: "/technology" },
-  { label: "Innovation", href: "/innovation" },
-  { label: "About", href: "/about" },
-  { label: "Contact", href: "/contact" },
-];
+  { key: "home", href: "/" },
+  { key: "products", href: "/products" },
+  { key: "technology", href: "/technology" },
+  { key: "innovation", href: "/innovation" },
+  { key: "about", href: "/about" },
+  { key: "contact", href: "/contact" },
+] as const;
+
+const extra = {
+  en: { home: "CIKETTECH home", primary: "Primary navigation", settings: "Settings", help: "Help", tagline: "CIKETTECH AI. Built for precision." },
+  am: { home: "የCIKETTECH መነሻ", primary: "ዋና ማውጫ", settings: "ቅንብሮች", help: "እገዛ", tagline: "CIKETTECH AI። ለትክክለኛነት የተሠራ።" },
+};
 
 function GearIcon() {
   return (
@@ -30,44 +37,45 @@ function HelpIcon() {
   );
 }
 
-export function AssistantHeader() {
+export function AssistantHeader({ locale = "en" }: { locale?: Locale }) {
+  const x = extra[locale];
   return (
     <header className="assistant-header">
-      <Link href="/" className="assistant-logo" aria-label="CIKETTECH home">
+      <Link href="/" className="assistant-logo" aria-label={x.home}>
         <Image src="/CIKET1.PNG" alt="CIKETTECH" width={48} height={48} priority />
       </Link>
-      <nav aria-label="Primary navigation">
+      <nav aria-label={x.primary}>
         {navItems.map((item) => (
-          <Link key={item.label} href={item.href}>
-            {item.label}
+          <Link key={item.key} href={item.href}>
+            {t(locale, item.key)}
           </Link>
         ))}
       </nav>
       <div className="assistant-header-actions">
-        <LangButton className="icon-btn" />
-        <button className="icon-btn" aria-label="Settings">
+        <LangButton className="icon-btn" locale={locale} />
+        <button className="icon-btn" aria-label={x.settings}>
           <GearIcon />
         </button>
-        <button className="icon-btn" aria-label="Help">
+        <button className="icon-btn" aria-label={x.help}>
           <HelpIcon />
         </button>
         <Link className="quote-button" href="/contact">
-          Request Quote
+          {t(locale, "requestQuote")}
         </Link>
       </div>
     </header>
   );
 }
 
-export function AssistantFooter() {
+export function AssistantFooter({ locale = "en" }: { locale?: Locale }) {
   return (
     <footer className="assistant-footer">
-      <span>&copy; 2024 CIKETTECH AI. Built for precision.</span>
+      <span>&copy; {new Date().getFullYear()} {extra[locale].tagline}</span>
       <nav>
-        <Link href="/privacy">Privacy Policy</Link>
-        <Link href="/terms">Terms of Service</Link>
-        <Link href="/security">Security</Link>
-        <Link href="/status">Status</Link>
+        <Link href="/privacy">{t(locale, "privacyPolicy")}</Link>
+        <Link href="/terms">{t(locale, "termsOfService")}</Link>
+        <Link href="/security">{t(locale, "security")}</Link>
+        <Link href="/status">{t(locale, "status")}</Link>
       </nav>
     </footer>
   );

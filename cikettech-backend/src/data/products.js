@@ -257,18 +257,97 @@ function getLocalizedProducts(lang) {
   return products.map((p) => localizeProduct(p, lang));
 }
 
+/*
+ * Products created in Admin → Products (the "products" collection) are shown
+ * on the public site once their status is "Published". The four seeded admin
+ * records (ids 1–4) describe the hand-built product pages above, so they are
+ * skipped to avoid duplicates; those pages stay curated in this file.
+ */
+const CURATED_ADMIN_IDS = new Set(["1", "2", "3", "4"]);
+
+function slugify(value) {
+  return String(value || "")
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60);
+}
+
+function adminProductSlug(record) {
+  // The id keeps the slug stable and unique even if the name changes.
+  return [slugify(record.name), String(record.id)].filter(Boolean).join("-");
+}
+
+function toItems(values) {
+  return (Array.isArray(values) ? values : [])
+    .filter((value) => typeof value === "string" && value.trim())
+    .map((value) => ({ title: value.trim(), description: "" }));
+}
+
+function publishedAdminProducts(lang = "en") {
+  let rows = [];
+  try {
+    // Lazy require: the db module is only needed once a request arrives.
+    const { db } = require("../db");
+    rows = db.prepare(`SELECT data FROM "products" ORDER BY seq ASC`).all();
+  } catch {
+    return []; // collection not created yet
+  }
+  return rows
+    .map((row) => JSON.parse(row.data))
+    .filter((record) => record.status === "Published" && !CURATED_ADMIN_IDS.has(String(record.id)) && record.name)
+    .map((record) => {
+      const image = record.image || "/CIKET1.PNG";
+      // Amharic visitors get the "_am" fields when they have been written.
+      const pick = (field) => (lang === "am" && typeof record[`${field}_am`] === "string" && record[`${field}_am`].trim()
+        ? record[`${field}_am`]
+        : record[field]);
+      const name = pick("name");
+      const snippet = pick("snippet");
+      const description = pick("description");
+      return {
+        slug: adminProductSlug(record),
+        name,
+        shortName: name,
+        tagline: null,
+        summary: snippet || description || "",
+        description: description || snippet || "",
+        heroImage: image,
+        listImage: image,
+        homeImage: image,
+        theme: "blue",
+        features: toItems(record.features),
+        applications: [],
+        benefits: toItems(record.benefits),
+        gallery: [image],
+        specs: [],
+        managed: true,
+      };
+    });
+}
+
 function listLocalizedProducts(lang) {
-  return getLocalizedProducts(lang).map(({ slug, name, summary, listImage }) => ({
+  const curated = getLocalizedProducts(lang).map(({ slug, name, summary, listImage }) => ({
     slug,
     name,
     summary,
     image: listImage,
   }));
+  const managed = publishedAdminProducts(lang).map(({ slug, name, summary, listImage, managed: isManaged }) => ({
+    slug,
+    name,
+    summary,
+    image: listImage,
+    managed: isManaged,
+  }));
+  return [...curated, ...managed];
 }
 
 function getLocalizedProductBySlug(slug, lang) {
   const product = getProductBySlug(slug);
-  return product ? localizeProduct(product, lang) : null;
+  if (product) return localizeProduct(product, lang);
+  return publishedAdminProducts(lang).find((entry) => entry.slug === slug) || null;
 }
 
 module.exports = {

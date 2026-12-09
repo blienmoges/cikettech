@@ -30,7 +30,7 @@ export async function SiteHeader({ active = "Home" }: { active?: string }) {
   return (
     <header className="site-header">
       <Logo />
-      <nav aria-label="Primary navigation">
+      <nav aria-label={locale === "am" ? "ዋና ማውጫ" : "Primary navigation"}>
         {navItems.map((item) => (
           <Link key={item.label} className={item.label === active ? "active" : ""} href={item.href}>
             {t(locale, item.key, translations)}

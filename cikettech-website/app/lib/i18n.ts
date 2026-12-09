@@ -10,18 +10,18 @@ import type { Locale } from "./locale";
  * no other code changes needed.
  */
 const dictionary = {
-  home: { en: "Home", am: "ቤት" },
+  home: { en: "Home", am: "መነሻ" },
   products: { en: "Products", am: "ምርቶች" },
   technology: { en: "Technology", am: "ቴክኖሎጂ" },
   innovation: { en: "Innovation", am: "ፈጠራ" },
   impact: { en: "Impact", am: "ተጽዕኖ" },
   about: { en: "About", am: "ስለ እኛ" },
-  contact: { en: "Contact", am: "አግኙን" },
+  contact: { en: "Contact", am: "ያግኙን" },
   news: { en: "News", am: "ዜና" },
   projects: { en: "Projects", am: "ፕሮጀክቶች" },
   awards: { en: "Awards", am: "ሽልማቶች" },
   aiAssistant: { en: "AI Assistant", am: "የ AI ረዳት" },
-  requestQuote: { en: "Request Quote", am: "ዋጋ ጠይቅ" },
+  requestQuote: { en: "Request Quote", am: "ዋጋ ይጠይቁ" },
   platform: { en: "Platform", am: "መድረክ" },
   company: { en: "Company", am: "ኩባንያ" },
   legalSupport: { en: "Legal & Support", am: "ህጋዊ እና ድጋፍ" },

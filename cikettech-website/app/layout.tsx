@@ -4,6 +4,7 @@ import "./globals.css";
 import PerformanceMonitor from "./components/PerformanceMonitor";
 import CustomerAssistant from "./components/CustomerAssistant";
 import ThemeInit from "./components/ThemeInit";
+import { getLocale } from "./lib/locale";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -37,17 +38,19 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  // The visitor's language choice (cookie set by the language selector).
+  const locale = await getLocale();
   return (
     <html
-      lang="en"
+      lang={locale}
       className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       suppressHydrationWarning
     >
       <body>
         <ThemeInit />
         <PerformanceMonitor />
-        <CustomerAssistant />
+        <CustomerAssistant locale={locale} />
         {children}
       </body>
     </html>

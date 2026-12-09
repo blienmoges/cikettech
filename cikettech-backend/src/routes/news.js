@@ -1,5 +1,8 @@
 const express = require("express");
 const { db } = require("../db");
+const { langOf, localizeRecord } = require("../utils/localize");
+
+const FIELDS = ["title", "summary", "content", "category"];
 
 const router = express.Router();
 let externalCache = { expiresAt: 0, items: [] };
@@ -58,7 +61,8 @@ function published(category) {
 }
 
 router.get("/", async (req, res) => {
-  const adminArticles = published(req.query.category);
+  const lang = langOf(req);
+  const adminArticles = published(req.query.category).map((item) => localizeRecord(item, lang, FIELDS));
   if (req.query.includeExternal !== "true") return res.json(adminArticles);
   const external = await externalTechnologyNews();
   res.json({ admin: adminArticles, external });
@@ -67,7 +71,7 @@ router.get("/", async (req, res) => {
 router.get("/:id", (req, res) => {
   const article = published().find((item) => String(item.id) === req.params.id);
   if (!article) return res.status(404).json({ error: "Article not found." });
-  res.json(article);
+  res.json(localizeRecord(article, langOf(req), FIELDS));
 });
 
 module.exports = router;

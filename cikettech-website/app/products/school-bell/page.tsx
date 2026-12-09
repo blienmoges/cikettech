@@ -136,10 +136,9 @@ export default async function SchoolBellPage() {
 
       <section className="capabilities-section">
         <div className="section-heading">
-          <h2>Support a Well-Organized School Day</h2>
+          <h2>{locale === "am" ? "በሚገባ የተደራጀ የትምህርት ቀን" : "Support a Well-Organized School Day"}</h2>
           <p>
-            Plan bell schedules and timed audio around your school&apos;s timetable,
-            learning spaces, and daily routines.
+            {locale === "am" ? "የደወል መርሐ ግብሮችን እና በጊዜ የተያዙ የድምፅ ማስታወቂያዎችን በትምህርት ቤትዎ የጊዜ ሰሌዳ፣ የመማሪያ ቦታዎች እና የዕለት ተዕለት ሥራዎች መሠረት ያቅዱ።" : "Plan bell schedules and timed audio around your school's timetable, learning spaces, and daily routines."}
           </p>
         </div>
 
@@ -254,12 +253,11 @@ export default async function SchoolBellPage() {
         <div className="section-heading">
           <h2>{t(locale, "requestAQuote", translations)}</h2>
           <p>
-            Tell us about your school, timetable, and audio requirements so our
-            team can discuss a suitable setup.
+            {locale === "am" ? "ቡድናችን ተስማሚ አደረጃጀት እንዲያማክርዎ ስለ ትምህርት ቤትዎ፣ የጊዜ ሰሌዳዎ እና የድምፅ ፍላጎቶችዎ ይንገሩን።" : "Tell us about your school, timetable, and audio requirements so our team can discuss a suitable setup."}
           </p>
         </div>
         <div className="quote-card-wrapper">
-          <SchoolBellQuoteForm />
+          <SchoolBellQuoteForm locale={locale} />
         </div>
       </section>
 

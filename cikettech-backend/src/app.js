@@ -5,6 +5,8 @@ const helmet = require("helmet");
 
 const { seedAll } = require("./db/seed");
 const { db, ensureCollection } = require("./db");
+const { runMigrations } = require("./db/migrations");
+runMigrations(db);
 seedAll();
 ensureCollection("performanceMetrics");
 ensureCollection("analyticsEvents");
@@ -39,6 +41,26 @@ const adminInquiryRoutes = require("./routes/admin/inquiries");
 const adminKnowledgeBaseRoutes = require("./routes/admin/knowledgeBase");
 const adminUploadRoutes = require("./routes/admin/uploads");
 const adminUserRoutes = require("./routes/admin/users");
+const adminCustomerRoutes = require("./routes/admin/customers");
+const adminInventoryRoutes = require("./routes/admin/inventory");
+const adminSupplierRoutes = require("./routes/admin/suppliers");
+const adminPurchaseRoutes = require("./routes/admin/purchases");
+const adminSaleRoutes = require("./routes/admin/sales");
+const adminBusinessProjectRoutes = require("./routes/admin/businessProjects");
+const adminEmployeeRoutes = require("./routes/admin/employees");
+const adminReportRoutes = require("./routes/admin/reports");
+const adminAuditLogRoutes = require("./routes/admin/auditLogs");
+const adminWarehouseRoutes = require("./routes/admin/warehouses");
+const adminInvoiceRoutes = require("./routes/admin/invoices");
+const adminPaymentRoutes = require("./routes/admin/payments");
+const adminExpenseRoutes = require("./routes/admin/expenses");
+const adminAttendanceRoutes = require("./routes/admin/attendance");
+const adminLeaveRoutes = require("./routes/admin/leave");
+const adminPayrollRoutes = require("./routes/admin/payroll");
+const adminExportRoutes = require("./routes/admin/exports");
+const adminEnterpriseRoutes = require("./routes/admin/enterprise");
+const { auditAdminMutations } = require("./middleware/audit");
+const { requireModule } = require("./utils/permissions");
 const { requireAuthForMutations, requireAuth, requireRole } = require("./middleware/auth");
 
 const app = express();
@@ -116,26 +138,77 @@ app.use("/api/projects", projectsRoutes);
 app.use("/api/awards", awardsRoutes);
 
 app.use("/api/admin/auth", adminAuthRoutes);
-app.use("/api/admin/dashboard", requireAuth, adminDashboardRoutes);
-app.use("/api/admin/languages", requireAuth, adminLanguagesRoutes);
-app.use("/api/admin/translations", requireAuth, require("./routes/admin/translations"));
-app.use("/api/admin/analytics", requireAuth, adminAnalyticsRoutes);
-app.use("/api/admin/settings", requireAuth, adminSettingsRoutes);
-app.use("/api/admin/products", requireAuth, adminProductRoutes);
-app.use("/api/admin/news", requireAuth, adminNewsRoutes);
-app.use("/api/admin/projects", requireAuth, adminProjectRoutes);
-app.use("/api/admin/awards", requireAuth, adminAwardRoutes);
-app.use("/api/admin/images", requireAuth, adminImageRoutes);
-app.use("/api/admin/downloads", requireAuth, adminDownloadRoutes);
-app.use("/api/admin/inquiries", requireAuth, adminInquiryRoutes);
-app.use("/api/admin/knowledge-base", requireAuth, adminKnowledgeBaseRoutes);
-app.use("/api/admin/uploads", requireAuth, adminUploadRoutes);
+// Website-content admin (Administrator + Editor). Settings stays readable by
+// every signed-in role because the profile page loads it.
+const website = requireModule("website");
+app.use("/api/admin/dashboard", requireAuth, website, adminDashboardRoutes);
+app.use("/api/admin/languages", requireAuth, website, adminLanguagesRoutes);
+app.use("/api/admin/translations", requireAuth, website, require("./routes/admin/translations"));
+app.use("/api/admin/analytics", requireAuth, website, adminAnalyticsRoutes);
+app.use("/api/admin/settings", requireAuth, (req, res, next) => (req.method === "GET" ? next() : website(req, res, next)), adminSettingsRoutes);
+app.use("/api/admin/products", requireAuth, website, adminProductRoutes);
+app.use("/api/admin/news", requireAuth, website, adminNewsRoutes);
+app.use("/api/admin/projects", requireAuth, website, adminProjectRoutes);
+app.use("/api/admin/awards", requireAuth, website, adminAwardRoutes);
+app.use("/api/admin/images", requireAuth, website, adminImageRoutes);
+app.use("/api/admin/downloads", requireAuth, website, adminDownloadRoutes);
+app.use("/api/admin/inquiries", requireAuth, website, adminInquiryRoutes);
+app.use("/api/admin/knowledge-base", requireAuth, website, adminKnowledgeBaseRoutes);
+app.use("/api/admin/uploads", requireAuth, website, adminUploadRoutes);
 // Unlike other admin resources, user accounts (emails, roles) are sensitive —
 // every method here requires a real Administrator session, not just mutations.
-app.use("/api/admin/users", requireAuth, requireRole("Administrator"), adminUserRoutes);
+app.use("/api/admin/users", requireAuth, requireRole("Administrator"), auditAdminMutations("users"), adminUserRoutes);
+
+// Enterprise management. requireModule() maps the role to read/write access
+// (see src/utils/permissions.js); routes add finer checks such as approvals
+// and Administrator-only deletion.
+function enterprise(path, moduleName, routes, { audit = moduleName, guard } = {}) {
+  const handlers = [requireAuth, guard || requireModule(moduleName)];
+  if (audit) handlers.push(auditAdminMutations(audit));
+  app.use(path, ...handlers, routes);
+}
+
+// Purchase approval is decided by Accountants, who only have read access to
+// purchases; the approval route performs its own role checks.
+function purchaseGuard(req, res, next) {
+  if (req.method === "PATCH" && /^\/[^/]+\/approval\/?$/.test(req.path)) {
+    return requireModule("purchases")({ ...req, method: "GET" }, res, next);
+  }
+  return requireModule("purchases")(req, res, next);
+}
+
+enterprise("/api/admin/enterprise", "overview", adminEnterpriseRoutes, {
+  audit: "enterprise_settings",
+  guard: (req, res, next) => next(),
+});
+enterprise("/api/admin/customers", "customers", adminCustomerRoutes);
+enterprise("/api/admin/inventory", "inventory", adminInventoryRoutes);
+enterprise("/api/admin/warehouses", "warehouses", adminWarehouseRoutes);
+enterprise("/api/admin/suppliers", "suppliers", adminSupplierRoutes);
+enterprise("/api/admin/purchases", "purchases", adminPurchaseRoutes, { guard: purchaseGuard });
+enterprise("/api/admin/sales", "sales", adminSaleRoutes);
+enterprise("/api/admin/business-projects", "business_projects", adminBusinessProjectRoutes, { audit: "business_projects" });
+enterprise("/api/admin/employees", "employees", adminEmployeeRoutes);
+enterprise("/api/admin/attendance", "attendance", adminAttendanceRoutes);
+enterprise("/api/admin/leave", "leave", adminLeaveRoutes);
+enterprise("/api/admin/payroll", "payroll", adminPayrollRoutes);
+enterprise("/api/admin/invoices", "invoices", adminInvoiceRoutes);
+enterprise("/api/admin/payments", "payments", adminPaymentRoutes);
+enterprise("/api/admin/expenses", "expenses", adminExpenseRoutes);
+enterprise("/api/admin/reports", "reports", adminReportRoutes, { audit: null });
+enterprise("/api/admin/exports", "overview", adminExportRoutes, { audit: null, guard: (req, res, next) => next() });
+app.use("/api/admin/audit-logs", requireAuth, requireRole("Administrator"), adminAuditLogRoutes);
 
 app.use((req, res) => {
   res.status(404).json({ error: `No route for ${req.method} ${req.originalUrl}` });
+});
+
+// Last-resort JSON error handler (malformed JSON bodies, unexpected errors).
+// eslint-disable-next-line no-unused-vars
+app.use((error, req, res, next) => {
+  if (error.type === "entity.parse.failed") return res.status(400).json({ error: "Request body must be valid JSON." });
+  console.error("[api] Unhandled error", { method: req.method, path: req.originalUrl, error });
+  res.status(500).json({ error: "Something went wrong. Please try again." });
 });
 
 module.exports = app;

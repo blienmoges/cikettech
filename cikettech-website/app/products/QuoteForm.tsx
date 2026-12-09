@@ -5,16 +5,46 @@ import { API_BASE } from "../lib/api";
 
 type QuoteFormProps = {
   defaultProduct?: string;
+  locale?: "en" | "am";
 };
 
-export default function QuoteForm({ defaultProduct }: QuoteFormProps) {
+// Values are stored in English on the inquiry; labels follow the visitor's language.
+const PRODUCTS = [
+  { value: "Smart Day Counter", am: "ብልህ የቀናት ቆጣሪ" },
+  { value: "Smart School Bell System", am: "ብልህ የትምህርት ቤት ደወል ስርዓት" },
+  { value: "AI Smart Parking Gate System", am: "የ AI ብልህ የመኪና ማቆሚያ በር ስርዓት" },
+  { value: "Precision Biometric Attendance System", am: "የባዮሜትሪክ ክትትል ስርዓት" },
+];
+
+const text = {
+  en: {
+    first: "First Name", last: "Last Name", email: "Email", phone: "Phone", company: "Company",
+    product: "Product", choose: "Select a product", quantity: "Quantity", requirements: "Requirements",
+    submitting: "Submitting...", submit: "Submit Request",
+    thanks: (product: string) => `Thanks! Your quote request for ${product || "this product"} has been submitted.`,
+    failed: "Could not submit your request. Please try again.",
+  },
+  am: {
+    first: "ስም", last: "የአባት ስም", email: "ኢሜይል", phone: "ስልክ", company: "ድርጅት",
+    product: "ምርት", choose: "ምርት ይምረጡ", quantity: "ብዛት", requirements: "ፍላጎቶች / ተጨማሪ መረጃ",
+    submitting: "በመላክ ላይ...", submit: "ጥያቄውን ላክ",
+    thanks: (product: string) => `እናመሰግናለን! ለ${product || "ይህ ምርት"} ያቀረቡት የዋጋ ጥያቄ ተልኳል።`,
+    failed: "ጥያቄዎን መላክ አልተቻለም። እባክዎ እንደገና ይሞክሩ።",
+  },
+};
+
+export default function QuoteForm({ defaultProduct, locale = "en" }: QuoteFormProps) {
+  const t = text[locale];
+  // A product page passes its (possibly Amharic) name; map it to the shared option.
+  const knownDefault = PRODUCTS.find((option) => option.value === defaultProduct || option.am === defaultProduct);
+  const initialProduct = knownDefault ? knownDefault.value : defaultProduct || "";
   const [values, setValues] = useState({
     first: "",
     last: "",
     email: "",
     phone: "",
     company: "",
-    product: defaultProduct || "",
+    product: initialProduct,
     quantity: "1",
     req: "",
   });
@@ -42,10 +72,11 @@ export default function QuoteForm({ defaultProduct }: QuoteFormProps) {
         }),
       });
       if (!res.ok) throw new Error("Request failed");
-      alert(`Thanks! Your quote request for ${values.product || "this product"} has been submitted.`);
+      const chosen = PRODUCTS.find((option) => option.value === values.product);
+      alert(t.thanks(locale === "am" && chosen ? chosen.am : values.product));
       setValues((v) => ({ ...v, first: "", last: "", email: "", phone: "", company: "", req: "" }));
     } catch {
-      alert("Could not submit your request. Please try again.");
+      alert(t.failed);
     } finally {
       setSubmitting(false);
     }
@@ -55,45 +86,45 @@ export default function QuoteForm({ defaultProduct }: QuoteFormProps) {
     <form className="quote-form" onSubmit={onSubmit}>
       <div className="field-row">
         <label>
-          First Name
+          {t.first}
           <input name="first" value={values.first} onChange={onChange} />
         </label>
         <label>
-          Last Name
+          {t.last}
           <input name="last" value={values.last} onChange={onChange} />
         </label>
       </div>
 
       <div className="field-row">
         <label>
-          Email
+          {t.email}
           <input name="email" value={values.email} onChange={onChange} />
         </label>
         <label>
-          Phone
+          {t.phone}
           <input name="phone" type="tel" required value={values.phone} onChange={onChange} placeholder="+251 9XX XXX XXX" />
         </label>
       </div>
 
       <label>
-        Company
+        {t.company}
         <input name="company" value={values.company} onChange={onChange} />
       </label>
 
       <div className="field-row">
         <label>
-          Product
+          {t.product}
           <select name="product" value={values.product} onChange={onChange}>
-            {defaultProduct ? <option value={defaultProduct}>{defaultProduct}</option> : <option value="">Select a product</option>}
-            <option value="Smart Day Counter">Smart Day Counter</option>
-            <option value="Smart School Bell System">Smart School Bell System</option>
-            <option value="AI Smart Parking Gate System">AI Smart Parking Gate System</option>
-            <option value="Precision Biometric Attendance System">Precision Biometric Attendance System</option>
+            {!initialProduct && <option value="">{t.choose}</option>}
+            {initialProduct && !knownDefault && <option value={initialProduct}>{initialProduct}</option>}
+            {PRODUCTS.map((option) => (
+              <option key={option.value} value={option.value}>{locale === "am" ? option.am : option.value}</option>
+            ))}
           </select>
         </label>
 
         <label>
-          Quantity
+          {t.quantity}
           <select name="quantity" value={values.quantity} onChange={onChange}>
             <option value="1">1</option>
             <option value="2">2</option>
@@ -104,13 +135,13 @@ export default function QuoteForm({ defaultProduct }: QuoteFormProps) {
       </div>
 
       <label>
-        Requirements
+        {t.requirements}
         <textarea name="req" value={values.req} onChange={onChange} />
       </label>
 
       <div className="form-actions">
         <button className="primary-button" type="submit" disabled={submitting}>
-          {submitting ? "Submitting..." : "Submit Request"}
+          {submitting ? t.submitting : t.submit}
         </button>
       </div>
     </form>

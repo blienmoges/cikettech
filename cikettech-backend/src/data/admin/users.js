@@ -1,7 +1,7 @@
 const bcrypt = require("bcryptjs");
 const { db } = require("../../db");
 
-const ROLES = ["Administrator", "Editor"];
+const { ROLES } = require("../../utils/permissions");
 
 db.prepare(
   `CREATE TABLE IF NOT EXISTS users (

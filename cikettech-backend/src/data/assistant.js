@@ -1,18 +1,36 @@
 const { db } = require("../db");
 const { products } = require("./products");
 
-const welcomeMessage =
-  "Welcome to CIKETTECH Intelligent Support. How can I assist you with our smart electronic solutions today?";
+// Visitor-facing text in English ("en") and Amharic ("am").
+const welcomeMessages = {
+  en: "Welcome to CIKETTECH Intelligent Support. How can I assist you with our smart electronic solutions today?",
+  am: "ወደ CIKETTECH ብልህ ድጋፍ እንኳን በደህና መጡ። ዛሬ ስለ ዘመናዊ የኤሌክትሮኒክስ መፍትሔዎቻችን እንዴት ልረዳዎት እችላለሁ?",
+};
 
-const fallbackReply =
-  "Thanks for reaching out — I don't have an approved answer for that yet, but our team will follow up with details shortly. You can also reach us directly through the Contact page.";
+const fallbackReplies = {
+  en: "Thanks for reaching out — I don't have an approved answer for that yet, but our team will follow up with details shortly. You can also reach us directly through the Contact page.",
+  am: "ስላገኙን እናመሰግናለን — ለዚህ ጥያቄ እስካሁን የተረጋገጠ መልስ የለኝም፤ ነገር ግን ቡድናችን በቅርቡ ዝርዝር መረጃ ይዞ ያገኝዎታል። እንዲሁም በመገናኛ ገጻችን በኩል በቀጥታ ሊያገኙን ይችላሉ።",
+};
 
-const suggestions = [
-  { topic: "parking", label: "Tell me about Smart Parking" },
-  { topic: "biometric", label: "Biometric Attendance Features" },
-  { topic: "quote", label: "Request a Technical Quote" },
-  { topic: "school-bell", label: "School Bell Scheduling" },
-];
+const suggestionsByLang = {
+  en: [
+    { topic: "parking", label: "Tell me about Smart Parking" },
+    { topic: "biometric", label: "Biometric Attendance Features" },
+    { topic: "quote", label: "Request a Technical Quote" },
+    { topic: "school-bell", label: "School Bell Scheduling" },
+  ],
+  am: [
+    { topic: "parking", label: "ስለ ዘመናዊ የመኪና ማቆሚያ ይንገሩኝ" },
+    { topic: "biometric", label: "የባዮሜትሪክ የሰዓት መቆጣጠሪያ ገጽታዎች" },
+    { topic: "quote", label: "የቴክኒክ ዋጋ ጥያቄ ማቅረብ" },
+    { topic: "school-bell", label: "የትምህርት ቤት ደወል መርሐ ግብር" },
+  ],
+};
+const suggestions = suggestionsByLang.en;
+
+function langOf(value) {
+  return value === "am" ? "am" : "en";
+}
 
 // A few fixed system-level routing replies that aren't really "product knowledge" —
 // these stay in code since they're about how to reach the team, not admin content.
@@ -20,14 +38,18 @@ const suggestions = [
 // grounding context so it gives the same contact details rather than inventing its own.
 const routingReplies = [
   {
-    keywords: ["quote", "price", "pricing", "cost"],
+    keywords: ["quote", "price", "pricing", "cost", "ዋጋ", "ክፍያ"],
     reply:
       "Happy to help with a quote — could you tell me which product you're interested in (Smart Parking, Biometric Attendance, School Bell, or Day Counter) and the size of your facility? You can also use the Request a Quote form on any product page.",
+    replyAm:
+      "የዋጋ ጥያቄዎን ለማስተናገድ ደስተኞች ነን — የትኛው ምርት እንደሚፈልጉ (ዘመናዊ የመኪና ማቆሚያ፣ ባዮሜትሪክ የሰዓት መቆጣጠሪያ፣ የትምህርት ቤት ደወል ወይም የቀን ቆጣሪ) እና የተቋምዎን መጠን ሊነግሩኝ ይችላሉ? በማንኛውም የምርት ገጽ ላይ ያለውን የዋጋ መጠየቂያ ቅጽም መጠቀም ይችላሉ።",
   },
   {
-    keywords: ["contact", "human", "sales", "support team", "talk to someone"],
+    keywords: ["contact", "human", "sales", "support team", "talk to someone", "አግኙ", "ያግኙ", "ሰው", "ሽያጭ"],
     reply:
       "You can reach our team directly at protocols@cikettech.com or +1 (800) 555-0199, or use the Contact page and we'll respond within 4 hours on average.",
+    replyAm:
+      "ቡድናችንን በቀጥታ በ protocols@cikettech.com ወይም በ +1 (800) 555-0199 ማግኘት ይችላሉ፤ ወይም የመገናኛ ገጹን ይጠቀሙ፤ በአማካይ በ4 ሰዓት ውስጥ ምላሽ እንሰጣለን።",
   },
 ];
 
@@ -77,13 +99,15 @@ function scoreEntry(entry, queryTokens) {
   return score;
 }
 
-function getWelcome() {
-  return { message: welcomeMessage, suggestions };
+function getWelcome(lang = "en") {
+  const language = langOf(lang);
+  return { message: welcomeMessages[language], suggestions: suggestionsByLang[language] };
 }
 
 /** Keyword-search reply — used as the resilient fallback when the LLM is
  * unconfigured or unavailable, so the widget never goes fully silent. */
-function getFallbackReply(text) {
+function getFallbackReply(text, lang = "en") {
+  const language = langOf(lang);
   const queryTokens = tokenize(text);
 
   const entries = publishedKnowledge();
@@ -96,20 +120,23 @@ function getFallbackReply(text) {
       bestScore = score;
     }
   }
-  if (best) return best.answerEn || best.answerAm || fallbackReply;
+  if (best) {
+    const preferred = language === "am" ? best.answerAm || best.answerEn : best.answerEn || best.answerAm;
+    return preferred || fallbackReplies[language];
+  }
 
   const normalized = (text || "").toLowerCase();
   const routed = routingReplies.find((entry) => entry.keywords.some((k) => normalized.includes(k)));
-  if (routed) return routed.reply;
+  if (routed) return language === "am" ? routed.replyAm : routed.reply;
 
-  return fallbackReply;
+  return fallbackReplies[language];
 }
 
 /** Builds the grounding context the LLM is instructed to answer from — the
  * published knowledge base (admin-editable, no code changes) plus a compact
  * product catalog summary. Keeping this as plain text keeps the "admin can
  * update the knowledge base without touching code" requirement true end to end. */
-function buildSystemPrompt() {
+function buildSystemPrompt(lang = "en") {
   const entries = publishedKnowledge();
   const knowledgeBlock = entries.length
     ? entries
@@ -138,6 +165,10 @@ Answer using ONLY the information below. Keep replies short (2-4 sentences), pro
 
 When relevant, recommend the CIKETTECH product that best fits what the visitor describes, by name.
 
+${langOf(lang) === "am"
+    ? "The visitor is using the Amharic version of the website. Reply in Amharic (Ge'ez script), unless they clearly write to you in another language. Use the Amharic knowledge-base answers (marked AM) when available. Keep product names, email addresses, and phone numbers as written."
+    : "Reply in the language the visitor writes in (English or Amharic)."}
+
 For pricing/quote or human-contact requests, use this guidance:
 ${routingBlock}
 
@@ -149,7 +180,7 @@ ${knowledgeBlock}`;
 }
 
 let genAI = null;
-function getModel() {
+function getModel(lang = "en") {
   if (!process.env.GEMINI_API_KEY) return null;
   if (!genAI) {
     const { GoogleGenerativeAI } = require("@google/generative-ai");
@@ -159,15 +190,15 @@ function getModel() {
   // base edit is reflected immediately, matching the admin-editable requirement.
   return genAI.getGenerativeModel({
     model: process.env.GEMINI_MODEL || "gemini-3.6-flash",
-    systemInstruction: buildSystemPrompt(),
+    systemInstruction: buildSystemPrompt(lang),
   });
 }
 
 /** `history` is the prior turns as [{ from: "user"|"bot", text }], oldest first,
  * NOT including the latest message (passed separately as `text`). */
-async function getReply(text, history = []) {
-  const model = getModel();
-  if (!model) return getFallbackReply(text);
+async function getReply(text, history = [], lang = "en") {
+  const model = getModel(lang);
+  if (!model) return getFallbackReply(text, lang);
 
   // Gemini requires history to start with a "user" turn — the welcome message
   // (the widget's first "bot" bubble) isn't a real reply to anything, so drop
@@ -191,10 +222,10 @@ async function getReply(text, history = []) {
       generationConfig: { maxOutputTokens: 2048 },
     });
     const reply = result.response.text().trim();
-    return reply || getFallbackReply(text);
+    return reply || getFallbackReply(text, lang);
   } catch (err) {
     console.error("Assistant LLM call failed, falling back to keyword search:", err.message);
-    return getFallbackReply(text);
+    return getFallbackReply(text, lang);
   }
 }
 

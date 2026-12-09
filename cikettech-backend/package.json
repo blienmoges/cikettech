@@ -7,10 +7,12 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch-path=src --watch-path=server.js --watch-path=.env server.js",
-    "test": "jest --runInBand"
+    "test": "jest --runInBand",
+    "seed:demo": "node scripts/seedEnterpriseDemo.js"
   },
   "jest": {
     "testEnvironment": "node",
+    "testTimeout": 20000,
     "setupFiles": [
       "<rootDir>/test/setupEnv.js"
     ]

@@ -76,8 +76,45 @@ const suggestionIcons: Record<string, React.ReactNode> = {
 };
 
 type Suggestion = { topic: string; label: string };
+type Locale = "en" | "am";
 
-export default function AIWidget({ compact = false, onClose }: { compact?: boolean; onClose?: () => void }) {
+const UI = {
+  en: {
+    welcome: "Welcome to CIKETTECH Intelligent Support. How can I assist you with our smart electronic solutions today?",
+    received: "Thanks — I have received your request and our team will follow up shortly.",
+    offline: "Sorry, I'm having trouble connecting right now. Please try again shortly.",
+    title: "AI Assistant",
+    subtitle: "CIKETTECH INTELLIGENT SUPPORT",
+    close: "Close AI Assistant",
+    typing: "Typing…",
+    placeholder: "Type your message here...",
+    send: "Send",
+    disclaimer: "AI responses may be inaccurate. Please verify critical information.",
+  },
+  am: {
+    welcome: "ወደ CIKETTECH ብልህ ድጋፍ እንኳን በደህና መጡ። ዛሬ ስለ ዘመናዊ የኤሌክትሮኒክስ መፍትሔዎቻችን እንዴት ልረዳዎት እችላለሁ?",
+    received: "እናመሰግናለን — ጥያቄዎን ተቀብለናል፤ ቡድናችን በቅርቡ ያገኝዎታል።",
+    offline: "ይቅርታ፣ አሁን መገናኘት አልቻልኩም። እባክዎ ትንሽ ቆይተው እንደገና ይሞክሩ።",
+    title: "የAI ረዳት",
+    subtitle: "CIKETTECH ብልህ ድጋፍ",
+    close: "የAI ረዳቱን ዝጋ",
+    typing: "በመጻፍ ላይ…",
+    placeholder: "መልዕክትዎን እዚህ ይጻፉ...",
+    send: "ላክ",
+    disclaimer: "የAI ምላሾች ትክክል ላይሆኑ ይችላሉ። አስፈላጊ መረጃዎችን እባክዎ ያረጋግጡ።",
+  },
+};
+
+export default function AIWidget({
+  compact = false,
+  onClose,
+  locale = "en",
+}: {
+  compact?: boolean;
+  onClose?: () => void;
+  locale?: Locale;
+}) {
+  const ui = UI[locale];
   const [messages, setMessages] = useState<Msg[]>([]);
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [input, setInput] = useState("");
@@ -86,7 +123,7 @@ export default function AIWidget({ compact = false, onClose }: { compact?: boole
   const scroller = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    fetch(`${API_BASE}/api/assistant/welcome`)
+    fetch(`${API_BASE}/api/assistant/welcome?lang=${locale}`)
       .then((res) => res.json())
       .then((data: { message: string; suggestions: Suggestion[] }) => {
         setMessages([{ id: idRef.current++, from: "bot", text: data.message }]);
@@ -97,11 +134,11 @@ export default function AIWidget({ compact = false, onClose }: { compact?: boole
           {
             id: idRef.current++,
             from: "bot",
-            text: "Welcome to CIKETTECH Intelligent Support. How can I assist you with our smart electronic solutions today?",
+            text: UI[locale].welcome,
           },
         ]);
       });
-  }, []);
+  }, [locale]);
 
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
@@ -121,19 +158,19 @@ export default function AIWidget({ compact = false, onClose }: { compact?: boole
       const res = await fetch(`${API_BASE}/api/assistant/message`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: t, history }),
+        body: JSON.stringify({ text: t, history, lang: locale }),
       });
       const data = await res.json();
       const botMsg: Msg = {
         id: idRef.current++,
         from: "bot",
-        text: data.reply || "Thanks — I have received your request and our team will follow up shortly.",
+        text: data.reply || ui.received,
       };
       setMessages((m) => [...m, botMsg]);
     } catch {
       setMessages((m) => [
         ...m,
-        { id: idRef.current++, from: "bot", text: "Sorry, I'm having trouble connecting right now. Please try again shortly." },
+        { id: idRef.current++, from: "bot", text: ui.offline },
       ]);
     } finally {
       setPending(false);
@@ -149,12 +186,12 @@ export default function AIWidget({ compact = false, onClose }: { compact?: boole
               <BotIcon />
             </div>
             <div>
-              <div className="ai-title">AI Assistant</div>
-              <div className="ai-sub">CIKETTECH INTELLIGENT SUPPORT</div>
+              <div className="ai-title">{ui.title}</div>
+              <div className="ai-sub">{ui.subtitle}</div>
             </div>
           </div>
           {compact && onClose && (
-            <button type="button" className="ai-close" onClick={onClose} aria-label="Close AI Assistant">
+            <button type="button" className="ai-close" onClick={onClose} aria-label={ui.close}>
               <CloseIcon />
             </button>
           )}
@@ -176,7 +213,7 @@ export default function AIWidget({ compact = false, onClose }: { compact?: boole
               <div className="ai-avatar">
                 <BotIcon />
               </div>
-              <div className="ai-bubble ai-bot ai-typing">Typing…</div>
+              <div className="ai-bubble ai-bot ai-typing">{ui.typing}</div>
             </div>
           )}
         </div>
@@ -192,18 +229,18 @@ export default function AIWidget({ compact = false, onClose }: { compact?: boole
 
         <footer className="ai-card-footer">
           <input
-            placeholder="Type your message here..."
+            placeholder={ui.placeholder}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') send(); }}
             disabled={pending}
           />
-          <button className="ai-send" onClick={() => send()} aria-label="Send" disabled={pending}>
+          <button className="ai-send" onClick={() => send()} aria-label={ui.send} disabled={pending}>
             <SendIcon />
           </button>
         </footer>
 
-        <div className="ai-disclaimer">AI responses may be inaccurate. Please verify critical information.</div>
+        <div className="ai-disclaimer">{ui.disclaimer}</div>
       </div>
     </div>
   );

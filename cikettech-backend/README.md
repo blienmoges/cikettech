@@ -17,6 +17,11 @@ npm run dev            # starts on http://localhost:4000, auto-restarts on file 
 
 Run `npm start` instead of `npm run dev` for a plain, non-watching process (production-style).
 
+> **Windows without Visual Studio build tools:** `better-sqlite3` ships prebuilt
+> binaries inside the package, but its install script still tries to compile
+> with node-gyp and fails. Use `npm install --ignore-scripts` — the bundled
+> `prebuilds/win32-x64.node` is used at runtime.
+
 ### Running with Docker
 
 ```bash
@@ -48,7 +53,19 @@ database, uploads, and backups).
   root (WAL mode). Every admin-managed resource (products, news, projects,
   awards, images, downloads, customer inquiries, knowledge base, settings,
   users) persists here and survives restarts. Seed data loads once, the first
-  time each table is empty — editing content afterward is safe.
+  time each table is empty — editing content afterward is safe. Versioned
+  schema migrations are applied transactionally at startup and tracked in
+  `schema_migrations`; existing tables are preserved. Enterprise customer,
+  inventory, supplier, purchase, sale, business project, and employee records
+  use migrated relational tables and authenticated admin APIs. Reports aggregate these records through
+  authenticated admin APIs. Receiving a purchase updates
+  inventory in the same transaction as the purchase status change. Confirming
+  a sale deducts inventory and cancelling a confirmed sale restores it
+  transactionally. Business projects are separate from public website projects.
+  Enterprise mutations and user-management changes are recorded in an
+  Administrator-only audit log without request payloads. Admin API requests
+  resolve the current database role, so role changes revoke old token privileges
+  immediately.
 - **Uploaded files**: saved to `uploads/` on local disk and served from
   `/uploads/<filename>`. This is fine for local development, but **most
   cloud hosts wipe local disk on every redeploy** — before deploying, swap
@@ -61,17 +78,32 @@ database, uploads, and backups).
 ## Authentication
 
 Admin login issues a JWT (`POST /api/admin/auth/login`), which the frontend
-sends as `Authorization: Bearer <token>`. Only mutating requests (POST/PUT/
-PATCH/DELETE) to `/api/admin/*` require a valid token — GETs are public so
-Server Components can render admin-authored content without a session.
+sends as `Authorization: Bearer <token>`. All `/api/admin/*` endpoints require
+a valid token. The API resolves the user's current database role on every
+request, so changing a role or deleting an account immediately revokes the
+privileges in previously issued tokens.
 
-Two roles: **Administrator** (full access) and **Editor** (can create/edit
-every resource but not delete it, and can't reach `/api/admin/users`, which
-requires Administrator on every method — user emails/roles are sensitive
-enough that even GET needs auth there, unlike other admin resources).
+Roles and what they can reach are defined in one place,
+`src/utils/permissions.js` (the portal hides navigation using the same map,
+returned by `GET /api/admin/auth/me`). Only Administrators delete records,
+manage users, change enterprise settings, or read audit logs.
+
+| Role | Read | Write / act |
+|---|---|---|
+| Administrator | everything | everything |
+| Editor | website content, customers, inventory, warehouses, suppliers, purchases, sales, projects, employees, reports | the same (no deletion, finance, or payroll) |
+| Sales | customers, sales, business projects, invoices, inventory | customers, sales, business projects |
+| Warehouse | inventory, warehouses, suppliers, purchases, sales | inventory, warehouses/transfers, suppliers, purchases (submit for approval) |
+| HR | employees, attendance, leave, payroll, settings | employees, attendance, leave (approve), payroll (prepare) |
+| Accountant | invoices, payments, expenses, P&L, purchases, sales, payroll, employees, settings | invoices, payments, expenses; approve purchases; approve and pay payroll |
+
 Manage accounts via `/api/admin/users` (list/create/PATCH role/delete);
 there must always be at least one Administrator, and you can't delete your
 own account while logged in as it.
+
+Successful enterprise-record and user-management mutations are logged in
+`admin_audit_logs`. Audit entries include the actor, action, entity type and ID,
+and timestamp; request bodies and employee notes are not copied into the log.
 
 Demo credentials (change the password after first login via Settings):
 
@@ -79,6 +111,46 @@ Demo credentials (change the password after first login via Settings):
 email:    admin@cikettech.com
 password: CikettechAdmin!2024
 ```
+
+## Enterprise management
+
+All enterprise data lives in migrated relational tables (`src/db/migrations.js`,
+versions 1–13). Money is stored as integer minor units (cents) and returned as
+decimal amounts.
+
+- **Warehouses & stock ledger** — `inventory_stock` holds quantity per
+  (item, warehouse); every change goes through `src/data/admin/stock.js`, which
+  also keeps `inventory_items.quantity` equal to the total and writes a
+  `stock_movements` row. Purchases receive into, and sales ship from, their
+  chosen warehouse. `POST /api/admin/warehouses/transfers` moves stock;
+  `POST /api/admin/inventory/:id/adjustments` corrects it (reason required).
+  Migration 10 moved existing stock into a default "Main Warehouse".
+- **Reorder points** — items at or below `minimum_quantity` appear in
+  `GET /api/admin/inventory/alerts` with a suggested quantity (reorder
+  quantity, minus what is already on open purchase orders).
+  `POST /api/admin/inventory/reorder` creates one draft purchase per supplier.
+- **Purchase approval** — purchases whose total is at or above
+  `purchase_approval_threshold` (default 0 = all) must be submitted and
+  approved (`PATCH /api/admin/purchases/:id/approval`) before they can be
+  Ordered or Received. Requesters cannot approve their own purchase (except
+  Administrators); editing the supplier or items resets approval.
+- **Finance** — invoices (numbered `INV-YYYY-0001`, created manually or from a
+  confirmed sale), payments (partial payments supported, overpayment blocked),
+  expenses, and `GET /api/admin/enterprise/profit-loss` (a management P&L:
+  invoiced revenue + uninvoiced confirmed sales − received purchases −
+  expenses − paid payroll incl. employer pension).
+- **HR** — daily attendance register (`PUT /api/admin/attendance/bulk`),
+  leave requests counted in Monday–Friday working days and checked against
+  each employee's annual entitlement, and monthly payroll runs
+  (Draft → Approved → Paid). Income-tax brackets and pension rates are
+  editable settings; the defaults follow common Ethiopian practice and should
+  be confirmed with an accountant.
+- **Dashboard & exports** — `GET /api/admin/enterprise/dashboard` returns only
+  the sections the caller's role may read. `GET /api/admin/exports/:dataset`
+  returns UTF-8 CSV (with BOM, opens in Excel; formula-like cells are escaped).
+  Invoices, payslips, and the P&L have print-friendly pages ("Save as PDF").
+- **Audit** — workflow steps are logged with explicit actions (APPROVE, PAY,
+  ISSUE, VOID, STOCK_TRANSFER, ...).
 
 ## API overview
 

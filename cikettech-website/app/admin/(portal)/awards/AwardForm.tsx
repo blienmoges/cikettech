@@ -23,6 +23,9 @@ type Award = {
   description?: string;
   status: string;
   image?: string;
+  name_am?: string;
+  org_am?: string;
+  description_am?: string;
 };
 
 export default function AwardForm({ award }: { award?: Award }) {
@@ -34,7 +37,9 @@ export default function AwardForm({ award }: { award?: Award }) {
   const [date, setDate] = useState("");
   const [lang, setLang] = useState<"en" | "am">("en");
   const [descEn, setDescEn] = useState(award?.description ?? "");
-  const [descAm, setDescAm] = useState("");
+  const [descAm, setDescAm] = useState(award?.description_am ?? "");
+  const [nameAm, setNameAm] = useState(award?.name_am ?? "");
+  const [orgAm, setOrgAm] = useState(award?.org_am ?? "");
   const [status, setStatus] = useState(award?.status ?? "Draft");
   const [image, setImage] = useState(award?.image ?? "");
   const [saving, setSaving] = useState(false);
@@ -49,7 +54,11 @@ export default function AwardForm({ award }: { award?: Award }) {
       description: descEn,
       status: nextStatus,
       en: "Ready",
-      am: descAm ? "Ready" : "Draft",
+      // Previously the Amharic text was discarded; it is now saved and shown to Amharic visitors.
+      name_am: nameAm.trim(),
+      org_am: orgAm.trim(),
+      description_am: descAm.trim(),
+      am: nameAm.trim() && descAm.trim() ? "Ready" : "Draft",
       image,
       date: date || new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
     };
@@ -151,12 +160,26 @@ export default function AwardForm({ award }: { award?: Award }) {
                   onChange={(e) => setDescEn(e.target.value)}
                 />
               ) : (
-                <textarea
-                  rows={6}
-                  placeholder="Enter detailed description of the award in Amharic..."
-                  value={descAm}
-                  onChange={(e) => setDescAm(e.target.value)}
-                />
+                <div lang="am">
+                  <label>
+                    Award name (Amharic)
+                    <input value={nameAm} onChange={(e) => setNameAm(e.target.value)} placeholder={name} />
+                  </label>
+                  <label>
+                    Awarding organization (Amharic)
+                    <input value={orgAm} onChange={(e) => setOrgAm(e.target.value)} placeholder={org} />
+                  </label>
+                  <label>
+                    Description (Amharic)
+                    <textarea
+                      rows={6}
+                      placeholder="Enter detailed description of the award in Amharic..."
+                      value={descAm}
+                      onChange={(e) => setDescAm(e.target.value)}
+                    />
+                  </label>
+                  <p className="admin-hint">Empty fields show the English text to Amharic visitors.</p>
+                </div>
               )}
             </div>
           </div>

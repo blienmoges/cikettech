@@ -106,15 +106,15 @@ export default async function DayCounterPage() {
 
       <section className="product-hero">
         <div className="product-hero-copy">
-          <p className="eyebrow">Day Counting for Workplaces and Projects</p>
+          <p className="eyebrow">{locale === "am" ? "ለሥራ ቦታዎች እና ለፕሮጀክቶች የቀናት ቆጠራ" : "Day Counting for Workplaces and Projects"}</p>
           <h1>{product.name}</h1>
           <p>{product.description}</p>
           <div className="hero-actions">
             <Link className="primary-button" href="/contact">
-              Request a Quote
+              {t(locale, "requestAQuote", translations)}
             </Link>
             <Link className="secondary-button" href="#specs">
-              Technical Specifications
+              {t(locale, "technicalSpecifications", translations)}
             </Link>
           </div>
         </div>
@@ -133,10 +133,9 @@ export default async function DayCounterPage() {
 
       <section className="capabilities-section">
         <div className="section-heading">
-          <h2>Clear, Visible Day Counts</h2>
+          <h2>{locale === "am" ? "ግልጽ እና በቀላሉ የሚታዩ የቀናት ቆጠራዎች" : "Clear, Visible Day Counts"}</h2>
           <p>
-            Display elapsed days for a selected workplace milestone, project,
-            or operational timeline.
+            {locale === "am" ? "ለተመረጠ የሥራ ቦታ ምዕራፍ፣ ፕሮጀክት ወይም የሥራ የጊዜ ሰሌዳ ያለፉትን ቀናት ያሳዩ።" : "Display elapsed days for a selected workplace milestone, project, or operational timeline."}
           </p>
         </div>
 
@@ -292,13 +291,12 @@ export default async function DayCounterPage() {
         <div className="section-heading">
           <h2>{t(locale, "requestAQuote", translations)}</h2>
           <p>
-            Tell us how you plan to use the Smart Day Counter, and our team can
-            discuss product details and pricing.
+            {locale === "am" ? "ብልህ የቀናት ቆጣሪውን እንዴት ለመጠቀም እንዳሰቡ ይንገሩን፤ ቡድናችን ስለ ምርቱ ዝርዝር እና ዋጋ ያማክርዎታል።" : "Tell us how you plan to use the Smart Day Counter, and our team can discuss product details and pricing."}
           </p>
         </div>
 
         <div className="quote-card-wrapper">
-          <QuoteForm defaultProduct={product.name} />
+          <QuoteForm defaultProduct={product.name} locale={locale} />
         </div>
       </section>
 
