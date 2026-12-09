@@ -46,10 +46,10 @@ async function externalTechnologyNews() {
   }
 }
 
-function published(category) {
-  return db
+async function published(category) {
+  return (await db
     .prepare(`SELECT data FROM news ORDER BY seq DESC`)
-    .all()
+    .all())
     .map((row) => JSON.parse(row.data))
     .filter((item) => item.status === "Published")
     .filter((item) => !category || String(item.category || "").toLowerCase() === category.toLowerCase())
@@ -62,14 +62,14 @@ function published(category) {
 
 router.get("/", async (req, res) => {
   const lang = langOf(req);
-  const adminArticles = published(req.query.category).map((item) => localizeRecord(item, lang, FIELDS));
+  const adminArticles = (await published(req.query.category)).map((item) => localizeRecord(item, lang, FIELDS));
   if (req.query.includeExternal !== "true") return res.json(adminArticles);
   const external = await externalTechnologyNews();
   res.json({ admin: adminArticles, external });
 });
 
-router.get("/:id", (req, res) => {
-  const article = published().find((item) => String(item.id) === req.params.id);
+router.get("/:id", async (req, res) => {
+  const article = (await published()).find((item) => String(item.id) === req.params.id);
   if (!article) return res.status(404).json({ error: "Article not found." });
   res.json(localizeRecord(article, langOf(req), FIELDS));
 });

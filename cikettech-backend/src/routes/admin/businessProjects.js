@@ -20,7 +20,7 @@ function isValidDate(value) {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
-function validate(body, existing) {
+async function validate(body, existing) {
   const errors = [];
   const values = {};
   const name = body.project_name === undefined && existing ? existing.project_name : body.project_name;
@@ -39,7 +39,7 @@ function validate(body, existing) {
       : body.customer_id;
   if (customerId !== null && typeof customerId !== "string") {
     errors.push("Customer is invalid.");
-  } else if (customerId && !customerExists.get(customerId)) {
+  } else if (customerId && !await customerExists.get(customerId)) {
     errors.push("Select an existing customer.");
   } else {
     values.customer_id = customerId;
@@ -96,39 +96,39 @@ function respondWithProjectError(error, res) {
   if (isForeignKeyError(error)) {
     return res.status(400).json({ error: "The selected customer is no longer available." });
   }
-  if (error.code === "SQLITE_CONSTRAINT_CHECK") {
+  if (error.code === "DB_CHECK") {
     return res.status(400).json({ error: "The project dates or budget are invalid." });
   }
   throw error;
 }
 
-router.get("/", (req, res) => {
-  res.json(listBusinessProjects());
+router.get("/", async (req, res) => {
+  res.json(await listBusinessProjects());
 });
 
-router.post("/", (req, res) => {
-  const { errors, values } = validate(req.body || {});
+router.post("/", async (req, res) => {
+  const { errors, values } = await validate(req.body || {});
   if (errors.length) return res.status(400).json({ error: "Validation failed.", details: errors });
   try {
-    res.status(201).json(createBusinessProject(values));
+    res.status(201).json(await createBusinessProject(values));
   } catch (error) {
     return respondWithProjectError(error, res);
   }
 });
 
-router.get("/:id", (req, res) => {
-  const project = getBusinessProject(req.params.id);
+router.get("/:id", async (req, res) => {
+  const project = await getBusinessProject(req.params.id);
   if (!project) return res.status(404).json({ error: "Business project not found." });
   res.json(project);
 });
 
-function handleUpdate(req, res) {
-  const existing = getBusinessProject(req.params.id);
+async function handleUpdate(req, res) {
+  const existing = await getBusinessProject(req.params.id);
   if (!existing) return res.status(404).json({ error: "Business project not found." });
-  const { errors, values } = validate(req.body || {}, existing);
+  const { errors, values } = await validate(req.body || {}, existing);
   if (errors.length) return res.status(400).json({ error: "Validation failed.", details: errors });
   try {
-    res.json(updateBusinessProject(req.params.id, values));
+    res.json(await updateBusinessProject(req.params.id, values));
   } catch (error) {
     return respondWithProjectError(error, res);
   }
@@ -137,11 +137,11 @@ function handleUpdate(req, res) {
 router.put("/:id", handleUpdate);
 router.patch("/:id", handleUpdate);
 
-router.delete("/:id", (req, res) => {
+router.delete("/:id", async (req, res) => {
   if (req.user?.role !== "Administrator") {
     return res.status(403).json({ error: "Only Administrators can delete business projects." });
   }
-  const project = deleteBusinessProject(req.params.id);
+  const project = await deleteBusinessProject(req.params.id);
   if (!project) return res.status(404).json({ error: "Business project not found." });
   res.json({ message: "Deleted.", project });
 });

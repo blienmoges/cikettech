@@ -85,28 +85,28 @@ function countByStatus(rows, statuses) {
   return counts;
 }
 
-function getReport({ fromDate = null, toDate = null } = {}) {
+async function getReport({ fromDate = null, toDate = null } = {}) {
   const filters = { from_date: fromDate, to_date: toDate };
-  const sales = salesSummaryStatement.get(filters);
-  const purchases = purchasesSummaryStatement.get(filters);
-  const projectStatuses = businessProjectStatement.all();
-  const employeeStatuses = employeeStatement.all();
+  const sales = await salesSummaryStatement.get(filters);
+  const purchases = await purchasesSummaryStatement.get(filters);
+  const projectStatuses = await businessProjectStatement.all();
+  const employeeStatuses = await employeeStatement.all();
   return {
     period: { from: fromDate, to: toDate },
     sales: {
       count: sales.count,
       total_amount: sales.total_minor / 100,
-      by_month: decodeMonthly(salesByMonthStatement.all(filters)),
+      by_month: decodeMonthly(await salesByMonthStatement.all(filters)),
     },
     purchases: {
       count: purchases.count,
       total_amount: purchases.total_minor / 100,
-      by_month: decodeMonthly(purchasesByMonthStatement.all(filters)),
+      by_month: decodeMonthly(await purchasesByMonthStatement.all(filters)),
     },
-    inventory: inventoryStatement.get(),
+    inventory: await inventoryStatement.get(),
     business_projects: {
       total: projectStatuses.reduce((total, row) => total + row.count, 0),
-      started_in_period: projectsStartedStatement.get(filters).count,
+      started_in_period: (await projectsStartedStatement.get(filters)).count,
       by_status: countByStatus(
         projectStatuses,
         ["Planned", "In Progress", "On Hold", "Completed", "Cancelled"]
@@ -114,10 +114,10 @@ function getReport({ fromDate = null, toDate = null } = {}) {
     },
     employees: {
       total: employeeStatuses.reduce((total, row) => total + row.count, 0),
-      hired_in_period: employeesHiredStatement.get(filters).count,
+      hired_in_period: (await employeesHiredStatement.get(filters)).count,
       by_status: countByStatus(employeeStatuses, ["Active", "On Leave", "Inactive"]),
     },
-    customers: { total: customerCountStatement.get().count, new_in_period: newCustomersStatement.get(filters).count },
+    customers: { total: (await customerCountStatement.get()).count, new_in_period: (await newCustomersStatement.get(filters)).count },
   };
 }
 

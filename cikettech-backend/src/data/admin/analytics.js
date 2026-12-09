@@ -39,8 +39,8 @@ const deviceBreakdown = [
 
 const { db } = require("../../db");
 
-function records(collection) {
-  return db.prepare(`SELECT data FROM "${collection}"`).all().map((row) => JSON.parse(row.data));
+async function records(collection) {
+  return (await db.prepare(`SELECT data FROM "${collection}"`).all()).map((row) => JSON.parse(row.data));
 }
 
 function sinceFor(range) {
@@ -48,11 +48,11 @@ function sinceFor(range) {
   return Date.now() - days * 24 * 60 * 60 * 1000;
 }
 
-function getAnalytics(range = "30D") {
+async function getAnalytics(range = "30D") {
   const selectedRange = ["7D", "30D", "3M"].includes(range) ? range : "30D";
   const since = sinceFor(selectedRange);
-  const events = records("analyticsEvents").filter((event) => Date.parse(event.createdAt) >= since);
-  const inquiries = records("inquiries").filter((item) => Date.parse(item.createdAt || item.date) >= since);
+  const events = (await records("analyticsEvents")).filter((event) => Date.parse(event.createdAt) >= since);
+  const inquiries = (await records("inquiries")).filter((item) => Date.parse(item.createdAt || item.date) >= since);
   const pageviews = events.filter((event) => event.type === "pageview");
   const visitors = new Set(pageviews.map((event) => event.visitorId).filter(Boolean));
   const buckets = selectedRange === "7D" ? 7 : selectedRange === "3M" ? 12 : 10;
@@ -65,7 +65,7 @@ function getAnalytics(range = "30D") {
     }).length;
   });
   const labels = trafficPoints.map((_, index) => `${index + 1}`);
-  const performance = records("performanceMetrics").filter((item) => Date.parse(item.createdAt) >= since);
+  const performance = (await records("performanceMetrics")).filter((item) => Date.parse(item.createdAt) >= since);
   const vitals = ["lcp", "cls", "inp"].map((metric) => {
     const values = performance.map((item) => item.metrics?.[metric]).filter(Number.isFinite);
     return { metric, samples: values.length, average: values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null };

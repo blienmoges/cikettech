@@ -7,7 +7,7 @@ const listStatement = db.prepare(`
          COALESCE((SELECT SUM(quantity) FROM inventory_stock s WHERE s.warehouse_id = w.id), 0) AS total_units,
          COALESCE((SELECT COUNT(*) FROM inventory_stock s WHERE s.warehouse_id = w.id AND s.quantity > 0), 0) AS item_count
   FROM warehouses w
-  ORDER BY w.is_default DESC, w.is_active DESC, w.name COLLATE NOCASE
+  ORDER BY w.is_default DESC, w.is_active DESC, lower(w.name)
 `);
 const getStatement = db.prepare(`
   SELECT w.*,
@@ -44,7 +44,7 @@ const listTransfersStatement = db.prepare(`
   JOIN warehouses f ON f.id = t.from_warehouse_id
   JOIN warehouses d ON d.id = t.to_warehouse_id
   WHERE (@warehouse IS NULL OR t.from_warehouse_id = @warehouse OR t.to_warehouse_id = @warehouse)
-  ORDER BY t.created_at DESC, t.rowid DESC
+  ORDER BY t.created_at DESC, t.seq DESC
   LIMIT @limit
 `);
 
@@ -68,25 +68,25 @@ function decode(row) {
   return { ...row, is_default: Boolean(row.is_default), is_active: Boolean(row.is_active) };
 }
 
-function listWarehouses() {
-  return listStatement.all().map(decode);
+async function listWarehouses() {
+  return (await listStatement.all()).map(decode);
 }
 
-function getWarehouse(id) {
-  return decode(getStatement.get(id));
+async function getWarehouse(id) {
+  return decode(await getStatement.get(id));
 }
 
-function getWarehouseDetails(id) {
-  const warehouse = getWarehouse(id);
+async function getWarehouseDetails(id) {
+  const warehouse = await getWarehouse(id);
   if (!warehouse) return null;
   return {
     ...warehouse,
-    stock: getWarehouseStock(id),
-    recent_movements: listMovements({ warehouseId: id, limit: 50 }),
+    stock: await getWarehouseStock(id),
+    recent_movements: await listMovements({ warehouseId: id, limit: 50 }),
   };
 }
 
-function createWarehouse(fields) {
+async function createWarehouse(fields) {
   const now = new Date().toISOString();
   const warehouse = {
     id: randomUUID(),
@@ -97,18 +97,18 @@ function createWarehouse(fields) {
     created_at: now,
     updated_at: now,
   };
-  db.transaction(() => {
-    insertStatement.run(warehouse);
+  await db.transaction(async () => {
+    await insertStatement.run(warehouse);
     if (fields.is_default) {
-      clearDefaultStatement.run();
-      setDefaultStatement.run(now, warehouse.id);
+      await clearDefaultStatement.run();
+      await setDefaultStatement.run(now, warehouse.id);
     }
   })();
-  return getWarehouse(warehouse.id);
+  return await getWarehouse(warehouse.id);
 }
 
-function updateWarehouse(id, fields) {
-  const existing = getWarehouse(id);
+async function updateWarehouse(id, fields) {
+  const existing = await getWarehouse(id);
   if (!existing) return null;
   const now = new Date().toISOString();
   const isActive = fields.is_active === undefined ? existing.is_active : fields.is_active;
@@ -118,8 +118,8 @@ function updateWarehouse(id, fields) {
   if (!isActive && existing.total_units > 0) {
     throw warehouseError("Move or adjust all stock out of this warehouse before deactivating it.", "WAREHOUSE_HAS_STOCK");
   }
-  db.transaction(() => {
-    updateStatement.run({
+  await db.transaction(async () => {
+    await updateStatement.run({
       id,
       name: fields.name ?? existing.name,
       code: fields.code ?? existing.code,
@@ -128,28 +128,28 @@ function updateWarehouse(id, fields) {
       updated_at: now,
     });
     if (fields.is_default && !existing.is_default) {
-      clearDefaultStatement.run();
-      setDefaultStatement.run(now, id);
+      await clearDefaultStatement.run();
+      await setDefaultStatement.run(now, id);
     }
   })();
-  return getWarehouse(id);
+  return await getWarehouse(id);
 }
 
-function deleteWarehouse(id) {
-  const warehouse = getWarehouse(id);
+async function deleteWarehouse(id) {
+  const warehouse = await getWarehouse(id);
   if (!warehouse) return null;
   if (warehouse.is_default) throw warehouseError("The default warehouse cannot be deleted.", "WAREHOUSE_DEFAULT");
-  if (warehouse.total_units > 0 || usageStatement.get({ id }).uses > 0) {
+  if (warehouse.total_units > 0 || (await usageStatement.get({ id })).uses > 0) {
     throw warehouseError("Warehouses with stock history cannot be deleted. Deactivate it instead.", "WAREHOUSE_IN_USE");
   }
-  db.transaction(() => {
-    deleteEmptyStockStatement.run(id);
-    deleteStatement.run(id);
+  await db.transaction(async () => {
+    await deleteEmptyStockStatement.run(id);
+    await deleteStatement.run(id);
   })();
   return warehouse;
 }
 
-function transferStock({ inventoryItemId, fromWarehouseId, toWarehouseId, quantity, note }, { actorEmail = "" } = {}) {
+async function transferStock({ inventoryItemId, fromWarehouseId, toWarehouseId, quantity, note }, { actorEmail = "" } = {}) {
   const now = new Date().toISOString();
   const transfer = {
     id: randomUUID(),
@@ -161,26 +161,27 @@ function transferStock({ inventoryItemId, fromWarehouseId, toWarehouseId, quanti
     actor_email: actorEmail,
     created_at: now,
   };
-  db.transaction(() => {
-    insertTransferStatement.run(transfer);
+  await db.transaction(async () => {
+    await insertTransferStatement.run(transfer);
     const shared = { inventoryItemId, referenceType: "stock_transfer", referenceId: transfer.id, note, actorEmail, now };
-    applyStockChange({ ...shared, warehouseId: fromWarehouseId, change: -quantity, type: "Transfer Out" });
-    applyStockChange({ ...shared, warehouseId: toWarehouseId, change: quantity, type: "Transfer In" });
+    await applyStockChange({ ...shared, warehouseId: fromWarehouseId, change: -quantity, type: "Transfer Out" });
+    await applyStockChange({ ...shared, warehouseId: toWarehouseId, change: quantity, type: "Transfer In" });
   })();
-  return getTransferStatement.get(transfer.id);
+  return await getTransferStatement.get(transfer.id);
 }
 
-function listTransfers({ warehouseId = null, limit = 200 } = {}) {
-  return listTransfersStatement.all({ warehouse: warehouseId, limit });
+async function listTransfers({ warehouseId = null, limit = 200 } = {}) {
+  return await listTransfersStatement.all({ warehouse: warehouseId, limit });
 }
 
+// Mutations run atomically (see db.atomic).
 module.exports = {
   listWarehouses,
   getWarehouse,
   getWarehouseDetails,
-  createWarehouse,
-  updateWarehouse,
-  deleteWarehouse,
-  transferStock,
+  createWarehouse: db.atomic(createWarehouse),
+  updateWarehouse: db.atomic(updateWarehouse),
+  deleteWarehouse: db.atomic(deleteWarehouse),
+  transferStock: db.atomic(transferStock),
   listTransfers,
 };

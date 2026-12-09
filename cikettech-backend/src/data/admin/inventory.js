@@ -8,12 +8,12 @@ const SELECT_ITEM = `
   FROM inventory_items i
   LEFT JOIN suppliers s ON s.id = i.preferred_supplier_id
 `;
-const listStatement = db.prepare(`${SELECT_ITEM} ORDER BY i.item_name COLLATE NOCASE`);
+const listStatement = db.prepare(`${SELECT_ITEM} ORDER BY lower(i.item_name)`);
 const getStatement = db.prepare(`${SELECT_ITEM} WHERE i.id = ?`);
 const alertsStatement = db.prepare(`
   ${SELECT_ITEM}
   WHERE i.quantity <= i.minimum_quantity
-  ORDER BY CASE WHEN i.quantity = 0 THEN 0 ELSE 1 END, (i.quantity - i.minimum_quantity), i.item_name COLLATE NOCASE
+  ORDER BY CASE WHEN i.quantity = 0 THEN 0 ELSE 1 END, (i.quantity - i.minimum_quantity), lower(i.item_name)
 `);
 const openOrderQuantityStatement = db.prepare(`
   SELECT pi.inventory_item_id, COALESCE(SUM(pi.quantity), 0) AS quantity
@@ -57,25 +57,25 @@ function decode(item) {
   };
 }
 
-function listInventory() {
-  return listStatement.all().map(decode);
+async function listInventory() {
+  return (await listStatement.all()).map(decode);
 }
 
-function getInventoryItem(id) {
-  return decode(getStatement.get(id));
+async function getInventoryItem(id) {
+  return decode(await getStatement.get(id));
 }
 
-function getInventoryItemDetails(id) {
-  const item = getInventoryItem(id);
+async function getInventoryItemDetails(id) {
+  const item = await getInventoryItem(id);
   if (!item) return null;
   return {
     ...item,
-    stock_by_warehouse: getItemStock(id),
-    recent_movements: listMovements({ inventoryItemId: id, limit: 50 }),
+    stock_by_warehouse: await getItemStock(id),
+    recent_movements: await listMovements({ inventoryItemId: id, limit: 50 }),
   };
 }
 
-function createInventoryItem(fields, { actorEmail = "", warehouseId = null } = {}) {
+async function createInventoryItem(fields, { actorEmail = "", warehouseId = null } = {}) {
   const now = new Date().toISOString();
   const item = {
     id: randomUUID(),
@@ -90,10 +90,10 @@ function createInventoryItem(fields, { actorEmail = "", warehouseId = null } = {
     created_at: now,
     updated_at: now,
   };
-  db.transaction(() => {
-    insertStatement.run(item);
+  await db.transaction(async () => {
+    await insertStatement.run(item);
     if (fields.quantity > 0) {
-      applyStockChange({
+      await applyStockChange({
         inventoryItemId: item.id,
         warehouseId,
         change: fields.quantity,
@@ -105,7 +105,7 @@ function createInventoryItem(fields, { actorEmail = "", warehouseId = null } = {
       });
     }
   })();
-  return getInventoryItem(item.id);
+  return await getInventoryItem(item.id);
 }
 
 /**
@@ -114,8 +114,8 @@ function createInventoryItem(fields, { actorEmail = "", warehouseId = null } = {
  * backwards compatibility with the single-location form); per-warehouse
  * corrections should use adjustStock().
  */
-function updateInventoryItem(id, fields, { actorEmail = "" } = {}) {
-  const existing = getStatement.get(id);
+async function updateInventoryItem(id, fields, { actorEmail = "" } = {}) {
+  const existing = await getStatement.get(id);
   if (!existing) return null;
   const now = new Date().toISOString();
   const merged = {
@@ -124,10 +124,10 @@ function updateInventoryItem(id, fields, { actorEmail = "" } = {}) {
     id,
     updated_at: now,
   };
-  db.transaction(() => {
-    updateStatement.run(merged);
+  await db.transaction(async () => {
+    await updateStatement.run(merged);
     if (fields.quantity !== undefined && fields.quantity !== existing.quantity) {
-      applyStockChange({
+      await applyStockChange({
         inventoryItemId: id,
         warehouseId: null,
         change: fields.quantity - existing.quantity,
@@ -140,12 +140,12 @@ function updateInventoryItem(id, fields, { actorEmail = "" } = {}) {
       });
     }
   })();
-  return getInventoryItem(id);
+  return await getInventoryItem(id);
 }
 
-function adjustStock(id, { warehouseId, change, note }, { actorEmail = "" } = {}) {
-  db.transaction(() => {
-    applyStockChange({
+async function adjustStock(id, { warehouseId, change, note }, { actorEmail = "" } = {}) {
+  await db.transaction(async () => {
+    await applyStockChange({
       inventoryItemId: id,
       warehouseId,
       change,
@@ -156,20 +156,20 @@ function adjustStock(id, { warehouseId, change, note }, { actorEmail = "" } = {}
       actorEmail,
     });
   })();
-  return getInventoryItemDetails(id);
+  return await getInventoryItemDetails(id);
 }
 
-function deleteInventoryItem(id) {
-  const item = getInventoryItem(id);
+async function deleteInventoryItem(id) {
+  const item = await getInventoryItem(id);
   if (!item) return null;
-  deleteStatement.run(id);
+  await deleteStatement.run(id);
   return item;
 }
 
 /** Items at or below their reorder point, with a suggested order quantity. */
-function listStockAlerts() {
-  const openOrders = new Map(openOrderQuantityStatement.all().map((row) => [row.inventory_item_id, row.quantity]));
-  return alertsStatement.all().map((row) => {
+async function listStockAlerts() {
+  const openOrders = new Map((await openOrderQuantityStatement.all()).map((row) => [row.inventory_item_id, row.quantity]));
+  return (await alertsStatement.all()).map((row) => {
     const item = decode(row);
     const onOrder = openOrders.get(item.id) || 0;
     const shortfall = Math.max(0, item.minimum_quantity - item.quantity);
@@ -185,15 +185,16 @@ function listStockAlerts() {
   });
 }
 
+// Mutations run atomically (see db.atomic).
 module.exports = {
   ITEM_TYPES,
   inventoryStatus,
   listInventory,
   getInventoryItem,
   getInventoryItemDetails,
-  createInventoryItem,
-  updateInventoryItem,
-  adjustStock,
-  deleteInventoryItem,
+  createInventoryItem: db.atomic(createInventoryItem),
+  updateInventoryItem: db.atomic(updateInventoryItem),
+  adjustStock: db.atomic(adjustStock),
+  deleteInventoryItem: db.atomic(deleteInventoryItem),
   listStockAlerts,
 };

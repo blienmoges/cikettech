@@ -1,10 +1,10 @@
-const { db, seedIfEmpty } = require("../db");
+const { db, onInit, seedIfEmpty } = require("../db");
 const seedInquiries = require("./admin/inquiries");
 
-seedIfEmpty("inquiries", seedInquiries);
+onInit(() => seedIfEmpty("inquiries", seedInquiries));
 
-function nextId() {
-  const rows = db.prepare(`SELECT id FROM inquiries`).all();
+async function nextId() {
+  const rows = await db.prepare(`SELECT id FROM inquiries`).all();
   const nums = rows.map((r) => Number(r.id)).filter((n) => Number.isFinite(n));
   return String((nums.length ? Math.max(...nums) : 0) + 1);
 }
@@ -20,9 +20,12 @@ function initialsOf(name) {
 
 /** Writes a public form submission (contact or quote request) into the same
  * `inquiries` collection the admin Customer Inquiries page reads from. */
-function createInquiry({ name, org, type, product, email, phone, subject, message }) {
+/** Picking the next id and inserting run in one serialised transaction. */
+const createInquiry = (fields) => db.transaction(() => insertInquiry(fields))();
+
+async function insertInquiry({ name, org, type, product, email, phone, subject, message }) {
   const now = new Date();
-  const id = nextId();
+  const id = await nextId();
   const record = {
     id,
     name,
@@ -39,7 +42,7 @@ function createInquiry({ name, org, type, product, email, phone, subject, messag
     subject,
     message,
   };
-  db.prepare(`INSERT INTO inquiries (id, data) VALUES (?, ?)`).run(id, JSON.stringify(record));
+  await db.prepare(`INSERT INTO inquiries (id, data) VALUES (?, ?)`).run(id, JSON.stringify(record));
   return record;
 }
 

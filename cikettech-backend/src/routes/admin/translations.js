@@ -1,5 +1,5 @@
 const { createCrudRouter } = require("../../utils/crud");
-const { db, ensureCollection } = require("../../db");
+const { db, onInit, ensureCollection } = require("../../db");
 
 const seed = [
   { key: "home", context: "Navigation", en: "Home", am: "ቤት", status: "Published" },
@@ -31,11 +31,17 @@ const seed = [
   { key: "awards", context: "Footer", en: "Awards", am: "ሽልማቶች", status: "Published" },
 ];
 
-ensureCollection("translations");
-const existingKeys = new Set(db.prepare("SELECT id FROM translations").all().map((row) => row.id));
-const insertMissing = db.prepare("INSERT INTO translations (id, data) VALUES (?, ?)");
-for (const item of seed) {
-  if (!existingKeys.has(item.key)) insertMissing.run(item.key, JSON.stringify({ ...item }));
-}
+const router = createCrudRouter({ collection: "translations", seed, idKey: "key", deleteRoles: ["Administrator"] });
 
-module.exports = createCrudRouter({ collection: "translations", seed, idKey: "key", deleteRoles: ["Administrator"] });
+// Adds translation keys introduced after the collection was first seeded.
+// Registered after the router so the collection's own seeding runs first.
+onInit(async () => {
+  await ensureCollection("translations");
+  const existingKeys = new Set((await db.prepare("SELECT id FROM translations").all()).map((row) => row.id));
+  const insertMissing = db.prepare("INSERT INTO translations (id, data) VALUES (?, ?) ON CONFLICT (id) DO NOTHING");
+  for (const item of seed) {
+    if (!existingKeys.has(item.key)) await insertMissing.run(item.key, JSON.stringify({ ...item }));
+  }
+});
+
+module.exports = router;

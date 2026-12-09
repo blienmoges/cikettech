@@ -90,37 +90,37 @@ function validate(body, existing, role) {
 }
 
 function isDuplicateEmployeeNumber(error) {
-  return error.code === "SQLITE_CONSTRAINT_UNIQUE" && error.message.includes("employees.employee_number");
+  return error.code === "DB_UNIQUE" && error.constraint === "employees_employee_number_key";
 }
 
-router.get("/", (req, res) => {
-  res.json(listEmployees().map((employee) => present(employee, req.user.role)));
+router.get("/", async (req, res) => {
+  res.json((await listEmployees()).map((employee) => present(employee, req.user.role)));
 });
 
-router.post("/", (req, res) => {
-  const { errors, values } = validate(req.body || {}, undefined, req.user.role);
+router.post("/", async (req, res) => {
+  const { errors, values } = await validate(req.body || {}, undefined, req.user.role);
   if (errors.length) return res.status(400).json({ error: "Validation failed.", details: errors });
   try {
-    res.status(201).json(present(createEmployee(values), req.user.role));
+    res.status(201).json(present(await createEmployee(values), req.user.role));
   } catch (error) {
     if (isDuplicateEmployeeNumber(error)) return res.status(409).json({ error: "An employee with that employee number already exists." });
     throw error;
   }
 });
 
-router.get("/:id", (req, res) => {
-  const employee = getEmployee(req.params.id);
+router.get("/:id", async (req, res) => {
+  const employee = await getEmployee(req.params.id);
   if (!employee) return res.status(404).json({ error: "Employee not found." });
   res.json(present(employee, req.user.role));
 });
 
-function handleUpdate(req, res) {
-  const existing = getEmployee(req.params.id);
+async function handleUpdate(req, res) {
+  const existing = await getEmployee(req.params.id);
   if (!existing) return res.status(404).json({ error: "Employee not found." });
-  const { errors, values } = validate(req.body || {}, existing, req.user.role);
+  const { errors, values } = await validate(req.body || {}, existing, req.user.role);
   if (errors.length) return res.status(400).json({ error: "Validation failed.", details: errors });
   try {
-    res.json(present(updateEmployee(req.params.id, values), req.user.role));
+    res.json(present(await updateEmployee(req.params.id, values), req.user.role));
   } catch (error) {
     if (isDuplicateEmployeeNumber(error)) return res.status(409).json({ error: "An employee with that employee number already exists." });
     throw error;
@@ -130,13 +130,13 @@ function handleUpdate(req, res) {
 router.put("/:id", handleUpdate);
 router.patch("/:id", handleUpdate);
 
-router.delete("/:id", (req, res) => {
+router.delete("/:id", async (req, res) => {
   if (req.user?.role !== "Administrator") {
     return res.status(403).json({ error: "Only Administrators can delete employees." });
   }
   let employee;
   try {
-    employee = deleteEmployee(req.params.id);
+    employee = await deleteEmployee(req.params.id);
   } catch (error) {
     if (isForeignKeyError(error)) {
       return res.status(409).json({ error: "Employees with attendance, leave, or payroll records cannot be deleted. Mark them Inactive instead." });

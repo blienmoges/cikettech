@@ -3,12 +3,12 @@ const { getSettings, updateSettings } = require("../../data/admin/settings");
 
 const router = express.Router();
 
-router.get("/", (req, res) => {
-  res.json(getSettings());
+router.get("/", async (req, res) => {
+  res.json(await getSettings());
 });
 
-router.put("/", (req, res) => {
-  res.json(updateSettings(req.body));
+router.put("/", async (req, res) => {
+  res.json(await updateSettings(req.body));
 });
 
 module.exports = router;

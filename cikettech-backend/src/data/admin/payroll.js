@@ -21,13 +21,13 @@ const linesStatement = db.prepare(`
   SELECT l.*, e.full_name, e.employee_number, e.department, e.job_title, e.email
   FROM payroll_lines l JOIN employees e ON e.id = l.employee_id
   WHERE l.payroll_run_id = ?
-  ORDER BY e.department COLLATE NOCASE, e.full_name COLLATE NOCASE
+  ORDER BY lower(e.department), lower(e.full_name)
 `);
 const lineStatement = db.prepare("SELECT * FROM payroll_lines WHERE id = ? AND payroll_run_id = ?");
 const eligibleEmployeesStatement = db.prepare(`
   SELECT id, base_salary_minor FROM employees
   WHERE status IN ('Active', 'On Leave') AND (hire_date IS NULL OR hire_date <= @period_end)
-  ORDER BY full_name COLLATE NOCASE
+  ORDER BY lower(full_name)
 `);
 const insertRunStatement = db.prepare(`
   INSERT INTO payroll_runs (id, period, status, notes, created_by, created_at, updated_at)
@@ -64,7 +64,7 @@ function payrollError(message, code = "PAYROLL_CONFLICT", status = 409) {
 const amount = (minor) => (minor || 0) / 100;
 
 /** Gross = base + allowances + overtime. Pension is on base salary; income tax on gross. */
-function computeLine({ base_salary_minor: base, allowances_minor: allowances = 0, overtime_minor: overtime = 0, other_deductions_minor: other = 0 }, settings = getSettings()) {
+function computeLine({ base_salary_minor: base, allowances_minor: allowances = 0, overtime_minor: overtime = 0, other_deductions_minor: other = 0 }, settings) {
   const gross = base + allowances + overtime;
   const tax = incomeTaxMinor(gross, settings.income_tax_brackets);
   const employeePension = Math.round((base * Number(settings.employee_pension_rate || 0)) / 100);
@@ -131,14 +131,14 @@ function decodeRun(row) {
   };
 }
 
-function listRuns() {
-  return listStatement.all().map(decodeRun);
+async function listRuns() {
+  return (await listStatement.all()).map(decodeRun);
 }
 
-function getRun(id) {
-  const row = getStatement.get(id);
+async function getRun(id) {
+  const row = await getStatement.get(id);
   if (!row) return null;
-  return { ...decodeRun(row), lines: linesStatement.all(id).map(decodeLine) };
+  return { ...decodeRun(row), lines: (await linesStatement.all(id)).map(decodeLine) };
 }
 
 function periodEnd(period) {
@@ -146,16 +146,16 @@ function periodEnd(period) {
   return new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
 }
 
-function createRun({ period, notes = "" }, { actorEmail = "" } = {}) {
-  const settings = getSettings();
-  const employees = eligibleEmployeesStatement.all({ period_end: periodEnd(period) });
+async function createRun({ period, notes = "" }, { actorEmail = "" } = {}) {
+  const settings = await getSettings();
+  const employees = await eligibleEmployeesStatement.all({ period_end: periodEnd(period) });
   if (employees.length === 0) throw payrollError("There are no active employees to pay for this period.", "PAYROLL_EMPTY", 400);
   const id = randomUUID();
   const now = new Date().toISOString();
-  db.transaction(() => {
-    insertRunStatement.run({ id, period, notes, created_by: actorEmail, now });
+  await db.transaction(async () => {
+    await insertRunStatement.run({ id, period, notes, created_by: actorEmail, now });
     for (const employee of employees) {
-      insertLineStatement.run({
+      await insertLineStatement.run({
         id: randomUUID(),
         payroll_run_id: id,
         employee_id: employee.id,
@@ -163,39 +163,39 @@ function createRun({ period, notes = "" }, { actorEmail = "" } = {}) {
       });
     }
   })();
-  return getRun(id);
+  return await getRun(id);
 }
 
-function updateLine(runId, lineId, fields) {
-  const run = getStatement.get(runId);
+async function updateLine(runId, lineId, fields) {
+  const run = await getStatement.get(runId);
   if (!run) return null;
   if (run.status !== "Draft") throw payrollError("Only draft payroll runs can be edited.");
-  const line = lineStatement.get(lineId, runId);
+  const line = await lineStatement.get(lineId, runId);
   if (!line) return null;
-  const computed = computeLine({ ...line, ...fields });
+  const computed = computeLine({ ...line, ...fields }, await getSettings());
   if (computed.net_minor < 0) throw payrollError("Deductions cannot exceed gross pay.", "PAYROLL_NEGATIVE", 400);
-  db.transaction(() => {
-    updateLineStatement.run({ id: lineId, ...computed });
-    touchRunStatement.run(new Date().toISOString(), runId);
+  await db.transaction(async () => {
+    await updateLineStatement.run({ id: lineId, ...computed });
+    await touchRunStatement.run(new Date().toISOString(), runId);
   })();
-  return getRun(runId);
+  return await getRun(runId);
 }
 
 /** Recalculate every line in a draft run with current settings (tax brackets, pension rates). */
-function recalculateRun(runId) {
-  const run = getStatement.get(runId);
+async function recalculateRun(runId) {
+  const run = await getStatement.get(runId);
   if (!run) return null;
   if (run.status !== "Draft") throw payrollError("Only draft payroll runs can be recalculated.");
-  const settings = getSettings();
-  db.transaction(() => {
-    for (const line of linesStatement.all(runId)) {
+  const settings = await getSettings();
+  await db.transaction(async () => {
+    for (const line of await linesStatement.all(runId)) {
       const computed = computeLine(line, settings);
       if (computed.net_minor < 0) throw payrollError(`Deductions exceed gross pay for ${line.full_name}.`, "PAYROLL_NEGATIVE", 400);
-      updateLineStatement.run({ id: line.id, ...computed });
+      await updateLineStatement.run({ id: line.id, ...computed });
     }
-    touchRunStatement.run(new Date().toISOString(), runId);
+    await touchRunStatement.run(new Date().toISOString(), runId);
   })();
-  return getRun(runId);
+  return await getRun(runId);
 }
 
 const TRANSITIONS = {
@@ -205,8 +205,8 @@ const TRANSITIONS = {
   Cancelled: [],
 };
 
-function changeRunStatus(id, nextStatus, { actorEmail = "", payDate = null } = {}) {
-  const run = getStatement.get(id);
+async function changeRunStatus(id, nextStatus, { actorEmail = "", payDate = null } = {}) {
+  const run = await getStatement.get(id);
   if (!run) return null;
   if (!TRANSITIONS[run.status].includes(nextStatus)) {
     throw payrollError(`A payroll run cannot move from ${run.status} to ${nextStatus}.`);
@@ -227,28 +227,29 @@ function changeRunStatus(id, nextStatus, { actorEmail = "", payDate = null } = {
   if (nextStatus === "Approved") Object.assign(next, { approved_by: actorEmail, approved_at: now });
   if (nextStatus === "Draft") Object.assign(next, { approved_by: null, approved_at: null });
   if (nextStatus === "Paid") Object.assign(next, { paid_by: actorEmail, paid_at: now, pay_date: payDate });
-  if (updateRunStatement.run(next).changes !== 1) throw payrollError("The payroll run changed. Reload and try again.");
-  return getRun(id);
+  if ((await updateRunStatement.run(next)).changes !== 1) throw payrollError("The payroll run changed. Reload and try again.");
+  return await getRun(id);
 }
 
-function deleteRun(id) {
-  const run = getRun(id);
+async function deleteRun(id) {
+  const run = await getRun(id);
   if (!run) return null;
   if (!["Draft", "Cancelled"].includes(run.status)) {
     throw payrollError("Only draft or cancelled payroll runs can be deleted.");
   }
-  deleteRunStatement.run(id);
+  await deleteRunStatement.run(id);
   return run;
 }
 
+// Mutations run atomically (see db.atomic).
 module.exports = {
   PAYROLL_STATUSES,
   computeLine,
   listRuns,
   getRun,
-  createRun,
-  updateLine,
-  recalculateRun,
-  changeRunStatus,
-  deleteRun,
+  createRun: db.atomic(createRun),
+  updateLine: db.atomic(updateLine),
+  recalculateRun: db.atomic(recalculateRun),
+  changeRunStatus: db.atomic(changeRunStatus),
+  deleteRun: db.atomic(deleteRun),
 };

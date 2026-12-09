@@ -17,8 +17,8 @@ const countStatement = db.prepare(`
   WHERE (@entity_type IS NULL OR entity_type = @entity_type)
 `);
 
-function writeAuditLog({ actorEmail, actorRole, action, entityType, entityId }) {
-  insertStatement.run({
+async function writeAuditLog({ actorEmail, actorRole, action, entityType, entityId }) {
+  await insertStatement.run({
     actor_email: actorEmail,
     actor_role: actorRole,
     action,
@@ -28,11 +28,11 @@ function writeAuditLog({ actorEmail, actorRole, action, entityType, entityId }) 
   });
 }
 
-function listAuditLogs({ entityType = null, limit = 50, offset = 0 } = {}) {
+async function listAuditLogs({ entityType = null, limit = 50, offset = 0 } = {}) {
   const filters = { entity_type: entityType, limit, offset };
   return {
-    items: listStatement.all(filters),
-    total: countStatement.get(filters).total,
+    items: await listStatement.all(filters),
+    total: (await countStatement.get(filters)).total,
     limit,
     offset,
   };

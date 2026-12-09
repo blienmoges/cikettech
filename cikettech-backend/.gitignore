@@ -1,13 +1,17 @@
 node_modules/
 .env
+# Embedded local database (used when DATABASE_URL is not set)
+pgdata/
+# Old SQLite database from before the move to PostgreSQL
 data.sqlite
 data.sqlite-journal
 data.sqlite-wal
 data.sqlite-shm
+backups/
 uploads/*
 !uploads/.gitkeep
 !uploads/smart parking.jpg
 !uploads/biometric.jpg
 !uploads/bell system.jpg
-backups/
 coverage/
+.neon

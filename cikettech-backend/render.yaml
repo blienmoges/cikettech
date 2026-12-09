@@ -8,6 +8,10 @@ services:
     envVars:
       - key: NODE_VERSION
         value: 22.14.0
+      # PostgreSQL connection string (e.g. Neon). Required: the free instance has
+      # no persistent disk, so the database must live outside the container.
+      - key: DATABASE_URL
+        sync: false
       - key: JWT_SECRET
         generateValue: true
       - key: ALLOWED_ORIGINS

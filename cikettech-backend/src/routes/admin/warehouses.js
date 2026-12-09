@@ -37,7 +37,7 @@ function validate(body, existing) {
 }
 
 function respond(error, res) {
-  if (error.code === "SQLITE_CONSTRAINT_UNIQUE") {
+  if (error.code === "DB_UNIQUE") {
     return res.status(409).json({ error: "A warehouse with that name or code already exists." });
   }
   if (["WAREHOUSE_DEFAULT", "WAREHOUSE_HAS_STOCK", "WAREHOUSE_IN_USE", "STOCK_INSUFFICIENT", "INVENTORY_QUANTITY_OVERFLOW"].includes(error.code)) {
@@ -46,23 +46,23 @@ function respond(error, res) {
   throw error;
 }
 
-router.get("/", (req, res) => {
-  res.json(listWarehouses());
+router.get("/", async (req, res) => {
+  res.json(await listWarehouses());
 });
 
-router.get("/transfers", (req, res) => {
+router.get("/transfers", async (req, res) => {
   const warehouseId = typeof req.query.warehouse_id === "string" ? req.query.warehouse_id : null;
-  res.json(listTransfers({ warehouseId }));
+  res.json(await listTransfers({ warehouseId }));
 });
 
-router.post("/transfers", (req, res) => {
+router.post("/transfers", async (req, res) => {
   const body = req.body || {};
   const errors = [];
-  if (typeof body.inventory_item_id !== "string" || !inventoryItemExists.get(body.inventory_item_id)) {
+  if (typeof body.inventory_item_id !== "string" || !await inventoryItemExists.get(body.inventory_item_id)) {
     errors.push("Select an inventory item.");
   }
   for (const [field, label] of [["from_warehouse_id", "Source"], ["to_warehouse_id", "Destination"]]) {
-    if (typeof body[field] !== "string" || !activeWarehouseExists.get(body[field])) errors.push(`${label} must be an active warehouse.`);
+    if (typeof body[field] !== "string" || !await activeWarehouseExists.get(body[field])) errors.push(`${label} must be an active warehouse.`);
   }
   if (body.from_warehouse_id && body.from_warehouse_id === body.to_warehouse_id) {
     errors.push("Source and destination warehouses must be different.");
@@ -72,7 +72,7 @@ router.post("/transfers", (req, res) => {
   if (errors.length) return res.status(400).json({ error: "Validation failed.", details: errors });
   try {
     res.locals.auditAction = "STOCK_TRANSFER";
-    const transfer = transferStock({
+    const transfer = await transferStock({
       inventoryItemId: body.inventory_item_id,
       fromWarehouseId: body.from_warehouse_id,
       toWarehouseId: body.to_warehouse_id,
@@ -86,29 +86,29 @@ router.post("/transfers", (req, res) => {
   }
 });
 
-router.post("/", (req, res) => {
-  const { errors, values } = validate(req.body || {});
+router.post("/", async (req, res) => {
+  const { errors, values } = await validate(req.body || {});
   if (errors.length) return res.status(400).json({ error: "Validation failed.", details: errors });
   try {
-    res.status(201).json(createWarehouse(values));
+    res.status(201).json(await createWarehouse(values));
   } catch (error) {
     return respond(error, res);
   }
 });
 
-router.get("/:id", (req, res) => {
-  const warehouse = getWarehouseDetails(req.params.id);
+router.get("/:id", async (req, res) => {
+  const warehouse = await getWarehouseDetails(req.params.id);
   if (!warehouse) return res.status(404).json({ error: "Warehouse not found." });
   res.json(warehouse);
 });
 
-function handleUpdate(req, res) {
-  const existing = getWarehouse(req.params.id);
+async function handleUpdate(req, res) {
+  const existing = await getWarehouse(req.params.id);
   if (!existing) return res.status(404).json({ error: "Warehouse not found." });
-  const { errors, values } = validate(req.body || {}, existing);
+  const { errors, values } = await validate(req.body || {}, existing);
   if (errors.length) return res.status(400).json({ error: "Validation failed.", details: errors });
   try {
-    res.json(updateWarehouse(req.params.id, values));
+    res.json(await updateWarehouse(req.params.id, values));
   } catch (error) {
     return respond(error, res);
   }
@@ -117,12 +117,12 @@ function handleUpdate(req, res) {
 router.put("/:id", handleUpdate);
 router.patch("/:id", handleUpdate);
 
-router.delete("/:id", (req, res) => {
+router.delete("/:id", async (req, res) => {
   if (req.user?.role !== "Administrator") {
     return res.status(403).json({ error: "Only Administrators can delete warehouses." });
   }
   try {
-    const warehouse = deleteWarehouse(req.params.id);
+    const warehouse = await deleteWarehouse(req.params.id);
     if (!warehouse) return res.status(404).json({ error: "Warehouse not found." });
     res.json({ message: "Deleted.", warehouse });
   } catch (error) {

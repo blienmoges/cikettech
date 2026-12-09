@@ -3,10 +3,10 @@ const { db } = require("../../db");
 
 const router = express.Router();
 
-function rowsOf(collection) {
-  return db
+async function rowsOf(collection) {
+  return (await db
     .prepare(`SELECT data FROM "${collection}" ORDER BY seq ASC`)
-    .all()
+    .all())
     .map((row) => JSON.parse(row.data));
 }
 
@@ -21,9 +21,9 @@ const sections = [
   { key: "awards", label: "Awards", href: "/admin/awards", enField: "en", amField: "am" },
 ];
 
-router.get("/", (req, res) => {
-  const breakdown = sections.map(({ key, label, href, enField, amField }) => {
-    const items = rowsOf(key);
+router.get("/", async (req, res) => {
+  const breakdown = await Promise.all(sections.map(async ({ key, label, href, enField, amField }) => {
+    const items = await rowsOf(key);
     return {
       key,
       label,
@@ -32,9 +32,9 @@ router.get("/", (req, res) => {
       enComplete: items.filter((i) => isDone(i[enField])).length,
       amComplete: items.filter((i) => isDone(i[amField])).length,
     };
-  });
+  }));
 
-  const kb = rowsOf("knowledgeBase");
+  const kb = await rowsOf("knowledgeBase");
   breakdown.push({
     key: "knowledgeBase",
     label: "Knowledge Base",

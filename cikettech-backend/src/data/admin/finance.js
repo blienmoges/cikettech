@@ -56,7 +56,7 @@ const receivables = db.prepare(`
 
 const amount = (minor) => Math.round(minor) / 100;
 
-function getProfitAndLoss({ fromDate = null, toDate = null } = {}) {
+async function getProfitAndLoss({ fromDate = null, toDate = null } = {}) {
   const filters = { from_date: fromDate, to_date: toDate };
   const months = new Map();
   const month = (key) => {
@@ -66,31 +66,31 @@ function getProfitAndLoss({ fromDate = null, toDate = null } = {}) {
 
   let invoiced = 0;
   let taxCollected = 0;
-  for (const row of invoicedRevenue.all(filters)) {
+  for (const row of await invoicedRevenue.all(filters)) {
     invoiced += row.total;
     taxCollected += row.tax;
     month(row.month).revenue += row.total;
   }
   let salesRevenue = 0;
-  for (const row of uninvoicedSales.all(filters)) {
+  for (const row of await uninvoicedSales.all(filters)) {
     salesRevenue += row.total;
     month(row.month).revenue += row.total;
   }
   let purchases = 0;
-  for (const row of purchaseCosts.all(filters)) {
+  for (const row of await purchaseCosts.all(filters)) {
     purchases += row.total;
     month(row.month).purchases += row.total;
   }
   const byCategory = new Map();
   let expenses = 0;
-  for (const row of expenseCosts.all(filters)) {
+  for (const row of await expenseCosts.all(filters)) {
     expenses += row.total;
     byCategory.set(row.category, (byCategory.get(row.category) || 0) + row.total);
     month(row.month).expenses += row.total;
   }
   let payrollGross = 0;
   let employerPension = 0;
-  for (const row of payrollCosts.all(filters)) {
+  for (const row of await payrollCosts.all(filters)) {
     payrollGross += row.gross;
     employerPension += row.employer_pension;
     month(row.month).payroll += row.gross + row.employer_pension;
@@ -98,7 +98,7 @@ function getProfitAndLoss({ fromDate = null, toDate = null } = {}) {
 
   const revenue = invoiced + salesRevenue;
   const totalCosts = purchases + expenses + payrollGross + employerPension;
-  const open = receivables.get({ today: today() });
+  const open = await receivables.get({ today: today() });
 
   return {
     period: { from: fromDate, to: toDate },
@@ -121,7 +121,7 @@ function getProfitAndLoss({ fromDate = null, toDate = null } = {}) {
     net_profit: amount(revenue - totalCosts),
     margin_percent: revenue > 0 ? Math.round(((revenue - totalCosts) / revenue) * 1000) / 10 : null,
     tax_collected: amount(taxCollected),
-    cash_received: amount(cashReceived.get(filters).total),
+    cash_received: amount((await cashReceived.get(filters)).total),
     receivables: {
       open_invoices: open.count,
       outstanding: amount(open.total),

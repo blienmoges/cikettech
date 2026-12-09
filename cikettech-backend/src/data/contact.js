@@ -54,7 +54,7 @@ function getContactPage(lang) {
   return { ...localized, info: localizedInfo, categories };
 }
 
-function submitContactForm({ firstName, lastName, email, company, message, category }) {
+async function submitContactForm({ firstName, lastName, email, company, message, category }) {
   const errors = [];
   if (!firstName || !firstName.trim()) errors.push("First name is required.");
   if (!lastName || !lastName.trim()) errors.push("Last name is required.");
@@ -78,7 +78,7 @@ function submitContactForm({ firstName, lastName, email, company, message, categ
   };
   submissions.push(submission);
 
-  createInquiry({
+  await createInquiry({
     name: `${submission.firstName} ${submission.lastName}`,
     org: submission.company,
     type: submission.category,

@@ -16,11 +16,11 @@ function forbid(res) {
   return res.status(403).json({ error: "You don't have permission to do that." });
 }
 
-router.get("/dashboard", (req, res) => {
-  res.json(getEnterpriseDashboard(req.user.role));
+router.get("/dashboard", async (req, res) => {
+  res.json(await getEnterpriseDashboard(req.user.role));
 });
 
-router.get("/profit-loss", (req, res) => {
+router.get("/profit-loss", async (req, res) => {
   if (!canRead(req.user.role, "finance_reports")) return forbid(res);
   const fromDate = req.query.from || null;
   const toDate = req.query.to || null;
@@ -28,23 +28,23 @@ router.get("/profit-loss", (req, res) => {
     return res.status(400).json({ error: "Dates must be valid dates in YYYY-MM-DD format." });
   }
   if (fromDate && toDate && fromDate > toDate) return res.status(400).json({ error: "From date cannot be after to date." });
-  res.json(getProfitAndLoss({ fromDate, toDate }));
+  res.json(await getProfitAndLoss({ fromDate, toDate }));
 });
 
-router.get("/roles", (req, res) => {
+router.get("/roles", async (req, res) => {
   res.json(ROLES.map((role) => ({ role, description: ROLE_DESCRIPTIONS[role] })));
 });
 
-router.get("/settings", (req, res) => {
+router.get("/settings", async (req, res) => {
   if (!canRead(req.user.role, "enterprise_settings")) return forbid(res);
-  res.json(getSettings());
+  res.json(await getSettings());
 });
 
-router.put("/settings", requireRole("Administrator"), (req, res) => {
+router.put("/settings", requireRole("Administrator"), async (req, res) => {
   const { errors, values } = validateSettings(req.body || {});
   if (errors.length) return res.status(400).json({ error: "Validation failed.", details: errors });
   res.locals.auditEntityId = Object.keys(values).join(",").slice(0, 200) || "settings";
-  res.json(updateSettings(values));
+  res.json(await updateSettings(values));
 });
 
 module.exports = router;

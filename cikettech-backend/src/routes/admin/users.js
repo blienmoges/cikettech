@@ -11,11 +11,11 @@ const {
 
 const router = express.Router();
 
-router.get("/", (req, res) => {
-  res.json(listUsers());
+router.get("/", async (req, res) => {
+  res.json(await listUsers());
 });
 
-router.post("/", (req, res) => {
+router.post("/", async (req, res) => {
   const { email, password, name, role } = req.body || {};
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return res.status(400).json({ error: "A valid email address is required." });
@@ -26,37 +26,37 @@ router.post("/", (req, res) => {
   if (role && !ROLES.includes(role)) {
     return res.status(400).json({ error: `Role must be one of: ${ROLES.join(", ")}.` });
   }
-  if (findUser(email)) {
+  if (await findUser(email)) {
     return res.status(409).json({ error: "An account with that email already exists." });
   }
-  const user = createUser({ email, password, name, role });
+  const user = await createUser({ email, password, name, role });
   res.status(201).json(user);
 });
 
-router.patch("/:email", (req, res) => {
+router.patch("/:email", async (req, res) => {
   const { role } = req.body || {};
-  const user = findUser(req.params.email);
+  const user = await findUser(req.params.email);
   if (!user) return res.status(404).json({ error: "No user found for that email." });
   if (!role || !ROLES.includes(role)) {
     return res.status(400).json({ error: `Role must be one of: ${ROLES.join(", ")}.` });
   }
-  if (user.role === "Administrator" && role !== "Administrator" && countAdministrators() <= 1) {
+  if (user.role === "Administrator" && role !== "Administrator" && (await countAdministrators()) <= 1) {
     return res.status(400).json({ error: "At least one Administrator must remain." });
   }
-  updateUserRole(user.email, role);
+  await updateUserRole(user.email, role);
   res.json({ email: user.email, name: user.name, role });
 });
 
-router.delete("/:email", (req, res) => {
-  const user = findUser(req.params.email);
+router.delete("/:email", async (req, res) => {
+  const user = await findUser(req.params.email);
   if (!user) return res.status(404).json({ error: "No user found for that email." });
   if (req.user?.email?.toLowerCase() === user.email.toLowerCase()) {
     return res.status(400).json({ error: "You can't delete your own account while logged in as it." });
   }
-  if (user.role === "Administrator" && countAdministrators() <= 1) {
+  if (user.role === "Administrator" && (await countAdministrators()) <= 1) {
     return res.status(400).json({ error: "At least one Administrator must remain." });
   }
-  deleteUser(user.email);
+  await deleteUser(user.email);
   res.json({ message: "Deleted.", email: user.email });
 });
 

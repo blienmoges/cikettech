@@ -21,7 +21,7 @@ const listStatement = db.prepare(`
 `);
 const itemsStatement = db.prepare(`
   SELECT id, description, quantity, unit_price_minor, line_total_minor
-  FROM invoice_items WHERE invoice_id = ? ORDER BY rowid
+  FROM invoice_items WHERE invoice_id = ? ORDER BY seq
 `);
 const paymentsForInvoiceStatement = db.prepare(`
   SELECT * FROM payments WHERE invoice_id = ? ORDER BY payment_date, created_at
@@ -70,7 +70,7 @@ const saleStatement = db.prepare(`
 const saleItemsStatement = db.prepare(`
   SELECT si.quantity, si.unit_price_minor, si.line_total_minor, i.item_name, i.sku
   FROM sale_items si JOIN inventory_items i ON i.id = si.inventory_item_id
-  WHERE si.sale_id = ? ORDER BY si.rowid
+  WHERE si.sale_id = ? ORDER BY si.seq
 `);
 
 function invoiceError(message, code, status = 409) {
@@ -116,27 +116,27 @@ function decodePayment(row) {
   return { ...rest, amount: amount(amountMinor) };
 }
 
-function getInvoice(id) {
-  const row = getStatement.get(id);
+async function getInvoice(id) {
+  const row = await getStatement.get(id);
   if (!row) return null;
   return {
     ...decodeSummary(row),
     customer_email: row.customer_email,
     customer_phone: row.customer_phone,
     customer_address: row.customer_address,
-    items: itemsStatement.all(id).map((item) => ({
+    items: (await itemsStatement.all(id)).map((item) => ({
       id: item.id,
       description: item.description,
       quantity: item.quantity,
       unit_price: amount(item.unit_price_minor),
       line_total: amount(item.line_total_minor),
     })),
-    payments: paymentsForInvoiceStatement.all(id).map(decodePayment),
+    payments: (await paymentsForInvoiceStatement.all(id)).map(decodePayment),
   };
 }
 
-function listInvoices({ status = null, customerId = null, overdueOnly = false } = {}) {
-  const rows = listStatement.all({ status, customer: customerId }).map(decodeSummary);
+async function listInvoices({ status = null, customerId = null, overdueOnly = false } = {}) {
+  const rows = (await listStatement.all({ status, customer: customerId })).map(decodeSummary);
   return overdueOnly ? rows.filter((row) => row.is_overdue) : rows;
 }
 
@@ -156,19 +156,19 @@ function computeTotals(items, taxRateBp) {
   return { lines, subtotal, tax, total };
 }
 
-function newInvoiceNumber(issueDate) {
+async function newInvoiceNumber(issueDate) {
   const year = issueDate.slice(0, 4);
-  return `INV-${year}-${String(nextSequence(`invoice-${year}`)).padStart(4, "0")}`;
+  return `INV-${year}-${String(await nextSequence(`invoice-${year}`)).padStart(4, "0")}`;
 }
 
-function createInvoice(fields, { actorEmail = "" } = {}) {
+async function createInvoice(fields, { actorEmail = "" } = {}) {
   const { lines, subtotal, tax, total } = computeTotals(fields.items, fields.tax_rate_bp);
   const now = new Date().toISOString();
   const id = randomUUID();
-  db.transaction(() => {
-    insertInvoiceStatement.run({
+  await db.transaction(async () => {
+    await insertInvoiceStatement.run({
       id,
-      invoice_number: newInvoiceNumber(fields.issue_date),
+      invoice_number: await newInvoiceNumber(fields.issue_date),
       customer_id: fields.customer_id,
       sale_id: fields.sale_id || null,
       issue_date: fields.issue_date,
@@ -182,24 +182,24 @@ function createInvoice(fields, { actorEmail = "" } = {}) {
       created_at: now,
       updated_at: now,
     });
-    for (const line of lines) insertItemStatement.run({ ...line, invoice_id: id });
+    for (const line of lines) await insertItemStatement.run({ ...line, invoice_id: id });
   })();
-  return getInvoice(id);
+  return await getInvoice(id);
 }
 
-function createInvoiceFromSale(saleId, { actorEmail = "", issueDate = today() } = {}) {
-  const sale = saleStatement.get(saleId);
+async function createInvoiceFromSale(saleId, { actorEmail = "", issueDate = today() } = {}) {
+  const sale = await saleStatement.get(saleId);
   if (!sale) return null;
   if (sale.status !== "Confirmed") throw invoiceError("Only confirmed sales can be invoiced.", "INVOICE_SALE_NOT_CONFIRMED");
   if (sale.invoice_id) throw invoiceError("This sale already has an invoice.", "INVOICE_SALE_INVOICED");
-  const items = saleItemsStatement.all(saleId).map((item) => ({
+  const items = (await saleItemsStatement.all(saleId)).map((item) => ({
     description: `${item.item_name} (${item.sku})`,
     quantity: item.quantity,
     unit_price_minor: item.unit_price_minor,
   }));
-  const taxRate = Number(getSetting("default_invoice_tax_rate") || 0);
-  const terms = Number(getSetting("invoice_payment_terms_days") || 0);
-  return createInvoice({
+  const taxRate = Number(await getSetting("default_invoice_tax_rate") || 0);
+  const terms = Number(await getSetting("invoice_payment_terms_days") || 0);
+  return await createInvoice({
     customer_id: sale.customer_id,
     sale_id: saleId,
     issue_date: issueDate,
@@ -210,11 +210,11 @@ function createInvoiceFromSale(saleId, { actorEmail = "", issueDate = today() } 
   }, { actorEmail });
 }
 
-function updateInvoice(id, fields) {
-  const existing = getStatement.get(id);
+async function updateInvoice(id, fields) {
+  const existing = await getStatement.get(id);
   if (!existing) return null;
   if (existing.status !== "Draft") throw invoiceError("Only draft invoices can be edited.", "INVOICE_FINALIZED");
-  const items = fields.items ?? itemsStatement.all(id).map((item) => ({
+  const items = fields.items ?? (await itemsStatement.all(id)).map((item) => ({
     description: item.description,
     quantity: item.quantity,
     unit_price_minor: item.unit_price_minor,
@@ -224,8 +224,8 @@ function updateInvoice(id, fields) {
   const issueDate = fields.issue_date ?? existing.issue_date;
   const dueDate = fields.due_date ?? existing.due_date;
   if (dueDate < issueDate) throw invoiceError("Due date cannot be before the issue date.", "INVOICE_DATES", 400);
-  db.transaction(() => {
-    const result = updateInvoiceStatement.run({
+  await db.transaction(async () => {
+    const result = await updateInvoiceStatement.run({
       id,
       // Invoices created from a sale stay attached to that sale's customer.
       customer_id: existing.sale_id ? existing.customer_id : fields.customer_id ?? existing.customer_id,
@@ -240,11 +240,11 @@ function updateInvoice(id, fields) {
     });
     if (result.changes !== 1) throw invoiceError("The invoice is no longer a draft.", "INVOICE_FINALIZED");
     if (fields.items) {
-      deleteItemsStatement.run(id);
-      for (const line of lines) insertItemStatement.run({ ...line, invoice_id: id });
+      await deleteItemsStatement.run(id);
+      for (const line of lines) await insertItemStatement.run({ ...line, invoice_id: id });
     }
   })();
-  return getInvoice(id);
+  return await getInvoice(id);
 }
 
 function paidStatusFor(row, paidMinor) {
@@ -254,42 +254,42 @@ function paidStatusFor(row, paidMinor) {
 }
 
 /** Draft → Issued, or Draft/Issued (with no payments) → Void. */
-function changeInvoiceStatus(id, nextStatus) {
-  const row = getStatement.get(id);
+async function changeInvoiceStatus(id, nextStatus) {
+  const row = await getStatement.get(id);
   if (!row) return null;
   const now = new Date().toISOString();
   if (nextStatus === "Issued") {
     if (row.status !== "Draft") throw invoiceError("Only draft invoices can be issued.", "INVOICE_INVALID_TRANSITION");
     if (row.total_minor <= 0) throw invoiceError("An invoice must have a total above zero to be issued.", "INVOICE_INVALID_TRANSITION");
-    setStatusStatement.run("Issued", 0, now, id);
+    await setStatusStatement.run("Issued", 0, now, id);
   } else if (nextStatus === "Void") {
     if (!["Draft", "Issued"].includes(row.status)) {
       throw invoiceError("Only draft or unpaid issued invoices can be voided. Remove payments first.", "INVOICE_INVALID_TRANSITION");
     }
-    setStatusStatement.run("Void", 0, now, id);
+    await setStatusStatement.run("Void", 0, now, id);
   } else {
     throw invoiceError("Status can only be changed to Issued or Void; payments set the paid statuses.", "INVOICE_INVALID_TRANSITION", 400);
   }
-  return getInvoice(id);
+  return await getInvoice(id);
 }
 
-function deleteInvoice(id) {
-  const invoice = getInvoice(id);
+async function deleteInvoice(id) {
+  const invoice = await getInvoice(id);
   if (!invoice) return null;
   if (invoice.status !== "Draft") throw invoiceError("Only draft invoices can be deleted. Void issued invoices instead.", "INVOICE_FINALIZED");
-  db.transaction(() => {
-    deleteItemsStatement.run(id);
-    deleteInvoiceStatement.run(id);
+  await db.transaction(async () => {
+    await deleteItemsStatement.run(id);
+    await deleteInvoiceStatement.run(id);
   })();
   return invoice;
 }
 
-function recordPayment(invoiceId, fields, { actorEmail = "" } = {}) {
+async function recordPayment(invoiceId, fields, { actorEmail = "" } = {}) {
   const now = new Date().toISOString();
   const paymentId = randomUUID();
   let found = true;
-  db.transaction(() => {
-    const row = getStatement.get(invoiceId);
+  await db.transaction(async () => {
+    const row = await getStatement.get(invoiceId);
     if (!row) {
       found = false;
       return;
@@ -304,7 +304,7 @@ function recordPayment(invoiceId, fields, { actorEmail = "" } = {}) {
     if (fields.amount_minor > balance) {
       throw invoiceError(`Payment exceeds the balance due (${amount(balance).toFixed(2)}).`, "PAYMENT_OVERPAID", 400);
     }
-    insertPaymentStatement.run({
+    await insertPaymentStatement.run({
       id: paymentId,
       invoice_id: invoiceId,
       payment_date: fields.payment_date,
@@ -316,41 +316,42 @@ function recordPayment(invoiceId, fields, { actorEmail = "" } = {}) {
       created_at: now,
     });
     const paid = row.amount_paid_minor + fields.amount_minor;
-    setStatusStatement.run(paidStatusFor(row, paid), paid, now, invoiceId);
+    await setStatusStatement.run(paidStatusFor(row, paid), paid, now, invoiceId);
   })();
   if (!found) return null;
-  return { payment: decodePayment(getPaymentStatement.get(paymentId)), invoice: getInvoice(invoiceId) };
+  return { payment: decodePayment(await getPaymentStatement.get(paymentId)), invoice: await getInvoice(invoiceId) };
 }
 
-function deletePayment(paymentId) {
-  const payment = getPaymentStatement.get(paymentId);
+async function deletePayment(paymentId) {
+  const payment = await getPaymentStatement.get(paymentId);
   if (!payment) return null;
   const now = new Date().toISOString();
-  db.transaction(() => {
-    const row = getStatement.get(payment.invoice_id);
+  await db.transaction(async () => {
+    const row = await getStatement.get(payment.invoice_id);
     if (row.status === "Void") throw invoiceError("Payments on void invoices cannot be changed.", "INVOICE_FINALIZED");
-    deletePaymentStatement.run(paymentId);
-    const paid = sumPaymentsStatement.get(payment.invoice_id).total;
-    setStatusStatement.run(paidStatusFor(row, paid), paid, now, payment.invoice_id);
+    await deletePaymentStatement.run(paymentId);
+    const paid = (await sumPaymentsStatement.get(payment.invoice_id)).total;
+    await setStatusStatement.run(paidStatusFor(row, paid), paid, now, payment.invoice_id);
   })();
-  return { payment: decodePayment(payment), invoice: getInvoice(payment.invoice_id) };
+  return { payment: decodePayment(payment), invoice: await getInvoice(payment.invoice_id) };
 }
 
-function listPayments({ fromDate = null, toDate = null } = {}) {
-  return listPaymentsStatement.all({ from_date: fromDate, to_date: toDate }).map(decodePayment);
+async function listPayments({ fromDate = null, toDate = null } = {}) {
+  return (await listPaymentsStatement.all({ from_date: fromDate, to_date: toDate })).map(decodePayment);
 }
 
+// Mutations run atomically (see db.atomic).
 module.exports = {
   INVOICE_STATUSES,
   PAYMENT_METHODS,
   listInvoices,
   getInvoice,
-  createInvoice,
-  createInvoiceFromSale,
-  updateInvoice,
-  changeInvoiceStatus,
-  deleteInvoice,
-  recordPayment,
-  deletePayment,
+  createInvoice: db.atomic(createInvoice),
+  createInvoiceFromSale: db.atomic(createInvoiceFromSale),
+  updateInvoice: db.atomic(updateInvoice),
+  changeInvoiceStatus: db.atomic(changeInvoiceStatus),
+  deleteInvoice: db.atomic(deleteInvoice),
+  recordPayment: db.atomic(recordPayment),
+  deletePayment: db.atomic(deletePayment),
   listPayments,
 };

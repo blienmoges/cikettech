@@ -35,11 +35,11 @@ const balancesStatement = db.prepare(`
   LEFT JOIN leave_requests l ON l.employee_id = e.id AND substr(l.start_date, 1, 4) = @year
   WHERE e.status <> 'Inactive'
   GROUP BY e.id
-  ORDER BY e.full_name COLLATE NOCASE
+  ORDER BY lower(e.full_name)
 `);
 const onLeaveTodayStatement = db.prepare(`
   ${SELECT_LEAVE} WHERE l.status = 'Approved' AND l.start_date <= @date AND l.end_date >= @date
-  ORDER BY e.full_name COLLATE NOCASE
+  ORDER BY lower(e.full_name)
 `);
 const employeeStatement = db.prepare("SELECT id, annual_leave_days, status FROM employees WHERE id = ?");
 const insertStatement = db.prepare(`
@@ -72,9 +72,9 @@ function workingDays(startDate, endDate) {
   return count;
 }
 
-function annualBalance(employeeId, year, excludeId = "") {
-  const employee = employeeStatement.get(employeeId);
-  const usage = usedAnnualStatement.get({ employee: employeeId, year, exclude: excludeId });
+async function annualBalance(employeeId, year, excludeId = "") {
+  const employee = await employeeStatement.get(employeeId);
+  const usage = await usedAnnualStatement.get({ employee: employeeId, year, exclude: excludeId });
   return {
     entitlement: employee?.annual_leave_days ?? 0,
     used: usage.used,
@@ -83,53 +83,53 @@ function annualBalance(employeeId, year, excludeId = "") {
   };
 }
 
-function listLeave({ status = null, employeeId = null } = {}) {
-  return listStatement.all({ status, employee: employeeId });
+async function listLeave({ status = null, employeeId = null } = {}) {
+  return await listStatement.all({ status, employee: employeeId });
 }
 
-function getLeave(id) {
-  const row = getStatement.get(id);
+async function getLeave(id) {
+  const row = await getStatement.get(id);
   if (!row) return null;
-  return { ...row, balance: row.leave_type === "Annual" ? annualBalance(row.employee_id, row.start_date.slice(0, 4), row.id) : null };
+  return { ...row, balance: row.leave_type === "Annual" ? await annualBalance(row.employee_id, row.start_date.slice(0, 4), row.id) : null };
 }
 
-function assertNoOverlap({ id = "", employeeId, startDate, endDate }) {
-  if (overlapStatement.get({ id, employee: employeeId, start_date: startDate, end_date: endDate })) {
+async function assertNoOverlap({ id = "", employeeId, startDate, endDate }) {
+  if (await overlapStatement.get({ id, employee: employeeId, start_date: startDate, end_date: endDate })) {
     throw leaveError("This employee already has pending or approved leave overlapping those dates.");
   }
 }
 
-function createLeave(fields, { actorEmail = "" } = {}) {
+async function createLeave(fields, { actorEmail = "" } = {}) {
   if (fields.start_date.slice(0, 4) !== fields.end_date.slice(0, 4)) {
     throw leaveError("Leave cannot span two calendar years. Split it into two requests.", "LEAVE_INVALID", 400);
   }
   const days = workingDays(fields.start_date, fields.end_date);
   if (days === 0) throw leaveError("The selected dates contain no working days (Monday–Friday).", "LEAVE_INVALID", 400);
-  assertNoOverlap({ employeeId: fields.employee_id, startDate: fields.start_date, endDate: fields.end_date });
+  await assertNoOverlap({ employeeId: fields.employee_id, startDate: fields.start_date, endDate: fields.end_date });
   const id = randomUUID();
-  insertStatement.run({ id, ...fields, days, requested_by: actorEmail, now: new Date().toISOString() });
-  return getLeave(id);
+  await insertStatement.run({ id, ...fields, days, requested_by: actorEmail, now: new Date().toISOString() });
+  return await getLeave(id);
 }
 
 const TRANSITIONS = { Pending: ["Approved", "Rejected", "Cancelled"], Approved: ["Cancelled"], Rejected: [], Cancelled: [] };
 
-function decideLeave(id, nextStatus, { actorEmail = "", note = "" } = {}) {
-  const row = getStatement.get(id);
+async function decideLeave(id, nextStatus, { actorEmail = "", note = "" } = {}) {
+  const row = await getStatement.get(id);
   if (!row) return null;
   if (!TRANSITIONS[row.status].includes(nextStatus)) {
     throw leaveError(`Leave cannot move from ${row.status} to ${nextStatus}.`);
   }
   if (nextStatus === "Rejected" && !note.trim()) throw leaveError("Give a reason when rejecting leave.", "LEAVE_INVALID", 400);
   if (nextStatus === "Approved") {
-    assertNoOverlap({ id, employeeId: row.employee_id, startDate: row.start_date, endDate: row.end_date });
+    await assertNoOverlap({ id, employeeId: row.employee_id, startDate: row.start_date, endDate: row.end_date });
     if (row.leave_type === "Annual") {
-      const balance = annualBalance(row.employee_id, row.start_date.slice(0, 4), id);
+      const balance = await annualBalance(row.employee_id, row.start_date.slice(0, 4), id);
       if (row.days > balance.remaining) {
         throw leaveError(`Not enough annual leave: ${balance.remaining} day(s) remaining, ${row.days} requested.`);
       }
     }
   }
-  const result = decideStatement.run({
+  const result = await decideStatement.run({
     id,
     status: nextStatus,
     expected: row.status,
@@ -138,33 +138,34 @@ function decideLeave(id, nextStatus, { actorEmail = "", note = "" } = {}) {
     now: new Date().toISOString(),
   });
   if (result.changes !== 1) throw leaveError("The leave request changed. Reload and try again.");
-  return getLeave(id);
+  return await getLeave(id);
 }
 
-function deleteLeave(id) {
-  const leave = getLeave(id);
+async function deleteLeave(id) {
+  const leave = await getLeave(id);
   if (!leave) return null;
-  deleteStatement.run(id);
+  await deleteStatement.run(id);
   return leave;
 }
 
-function listBalances(year) {
-  return balancesStatement.all({ year }).map((row) => ({ ...row, remaining: row.entitlement - row.used }));
+async function listBalances(year) {
+  return (await balancesStatement.all({ year })).map((row) => ({ ...row, remaining: row.entitlement - row.used }));
 }
 
-function listOnLeave(date) {
-  return onLeaveTodayStatement.all({ date });
+async function listOnLeave(date) {
+  return await onLeaveTodayStatement.all({ date });
 }
 
+// Mutations run atomically (see db.atomic).
 module.exports = {
   LEAVE_TYPES,
   LEAVE_STATUSES,
   workingDays,
   listLeave,
   getLeave,
-  createLeave,
-  decideLeave,
-  deleteLeave,
+  createLeave: db.atomic(createLeave),
+  decideLeave: db.atomic(decideLeave),
+  deleteLeave: db.atomic(deleteLeave),
   listBalances,
   listOnLeave,
 };

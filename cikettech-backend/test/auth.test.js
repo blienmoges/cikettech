@@ -98,7 +98,7 @@ describe("admin auth", () => {
     // The token isn't emailed anywhere reachable in tests (no email provider is
     // configured), so exercise the consume path directly against the store.
     const { createResetToken, consumeResetToken } = require("../src/data/admin/passwordResets");
-    const token = createResetToken(EMAIL);
+    const token = await createResetToken(EMAIL);
 
     const badReset = await request(app)
       .post("/api/admin/auth/reset-password")
@@ -110,7 +110,7 @@ describe("admin auth", () => {
       .send({ token, password: "AnotherNewPass123" });
     expect(goodReset.status).toBe(200);
 
-    const reusedToken = consumeResetToken(token);
+    const reusedToken = await consumeResetToken(token);
     expect(reusedToken).toBeNull();
   });
 });

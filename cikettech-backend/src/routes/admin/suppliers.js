@@ -54,40 +54,40 @@ function validate(body, existing) {
   return { errors, values };
 }
 
-router.get("/", (req, res) => {
-  res.json(listSuppliers());
+router.get("/", async (req, res) => {
+  res.json(await listSuppliers());
 });
 
-router.post("/", (req, res) => {
-  const { errors, values } = validate(req.body || {});
+router.post("/", async (req, res) => {
+  const { errors, values } = await validate(req.body || {});
   if (errors.length) return res.status(400).json({ error: "Validation failed.", details: errors });
-  res.status(201).json(createSupplier(values));
+  res.status(201).json(await createSupplier(values));
 });
 
-router.get("/:id", (req, res) => {
-  const supplier = getSupplier(req.params.id);
+router.get("/:id", async (req, res) => {
+  const supplier = await getSupplier(req.params.id);
   if (!supplier) return res.status(404).json({ error: "Supplier not found." });
   res.json(supplier);
 });
 
-function handleUpdate(req, res) {
-  const existing = getSupplier(req.params.id);
+async function handleUpdate(req, res) {
+  const existing = await getSupplier(req.params.id);
   if (!existing) return res.status(404).json({ error: "Supplier not found." });
-  const { errors, values } = validate(req.body || {}, existing);
+  const { errors, values } = await validate(req.body || {}, existing);
   if (errors.length) return res.status(400).json({ error: "Validation failed.", details: errors });
-  res.json(updateSupplier(req.params.id, values));
+  res.json(await updateSupplier(req.params.id, values));
 }
 
 router.put("/:id", handleUpdate);
 router.patch("/:id", handleUpdate);
 
-router.delete("/:id", (req, res) => {
+router.delete("/:id", async (req, res) => {
   if (req.user?.role !== "Administrator") {
     return res.status(403).json({ error: "Only Administrators can delete suppliers." });
   }
   let supplier;
   try {
-    supplier = deleteSupplier(req.params.id);
+    supplier = await deleteSupplier(req.params.id);
   } catch (error) {
     if (isForeignKeyError(error)) {
       return res.status(409).json({ error: "Suppliers with purchase records cannot be deleted." });

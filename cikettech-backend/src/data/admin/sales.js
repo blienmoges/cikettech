@@ -18,7 +18,7 @@ const getItemsStatement = db.prepare(`
   FROM sale_items si
   JOIN inventory_items i ON i.id = si.inventory_item_id
   WHERE si.sale_id = ?
-  ORDER BY si.rowid
+  ORDER BY si.seq
 `);
 const listStatement = db.prepare(`
   SELECT s.*, c.full_name AS customer_name, c.organization AS customer_organization,
@@ -62,7 +62,7 @@ function decodeItem(item) {
   };
 }
 
-function decodeSale(row) {
+async function decodeSale(row) {
   if (!row) return null;
   return {
     id: row.id,
@@ -78,16 +78,16 @@ function decodeSale(row) {
     notes: row.notes,
     created_at: row.created_at,
     updated_at: row.updated_at,
-    items: getItemsStatement.all(row.id).map(decodeItem),
+    items: (await getItemsStatement.all(row.id)).map(decodeItem),
   };
 }
 
-function getSale(id) {
-  return decodeSale(getSaleStatement.get(id));
+async function getSale(id) {
+  return await decodeSale(await getSaleStatement.get(id));
 }
 
-function listSales() {
-  return listStatement.all().map((row) => ({
+async function listSales() {
+  return (await listStatement.all()).map((row) => ({
     id: row.id,
     customer_id: row.customer_id,
     customer_name: row.customer_name,
@@ -121,7 +121,7 @@ function totalFor(items) {
   return items.reduce((total, item) => total + item.line_total_minor, 0);
 }
 
-function createSale(fields) {
+async function createSale(fields) {
   const items = normalizeItems(fields.items);
   const totalAmountMinor = totalFor(items);
   if (!Number.isSafeInteger(totalAmountMinor)) {
@@ -133,7 +133,7 @@ function createSale(fields) {
   const sale = {
     id: randomUUID(),
     customer_id: fields.customer_id,
-    warehouse_id: resolveWarehouseId(fields.warehouse_id),
+    warehouse_id: await resolveWarehouseId(fields.warehouse_id),
     sale_date: fields.sale_date,
     status: "Draft",
     total_amount_minor: totalAmountMinor,
@@ -142,18 +142,18 @@ function createSale(fields) {
     updated_at: now,
   };
 
-  db.transaction(() => {
-    insertSaleStatement.run(sale);
+  await db.transaction(async () => {
+    await insertSaleStatement.run(sale);
     for (const item of items) {
-      insertItemStatement.run({ ...item, sale_id: sale.id });
+      await insertItemStatement.run({ ...item, sale_id: sale.id });
     }
   })();
 
-  return getSale(sale.id);
+  return await getSale(sale.id);
 }
 
-function updateSale(id, fields) {
-  const currentRow = getSaleStatement.get(id);
+async function updateSale(id, fields) {
+  const currentRow = await getSaleStatement.get(id);
   if (!currentRow) return null;
   if (currentRow.status !== "Draft") {
     const error = new Error("Only draft sales can be edited.");
@@ -172,21 +172,21 @@ function updateSale(id, fields) {
   const sale = {
     id,
     customer_id: fields.customer_id,
-    warehouse_id: fields.warehouse_id === undefined ? currentRow.warehouse_id : resolveWarehouseId(fields.warehouse_id),
+    warehouse_id: fields.warehouse_id === undefined ? currentRow.warehouse_id : await resolveWarehouseId(fields.warehouse_id),
     sale_date: fields.sale_date,
     total_amount_minor: totalAmountMinor,
     notes: fields.notes,
     updated_at: now,
   };
 
-  db.transaction(() => {
+  await db.transaction(async () => {
     if (items !== null) {
-      deleteItemsStatement.run(id);
+      await deleteItemsStatement.run(id);
       for (const item of items) {
-        insertItemStatement.run({ ...item, sale_id: id });
+        await insertItemStatement.run({ ...item, sale_id: id });
       }
     }
-    const result = updateSaleStatement.run(sale);
+    const result = await updateSaleStatement.run(sale);
     if (result.changes !== 1) {
       const error = new Error("The sale is no longer a draft.");
       error.code = "SALE_FINALIZED";
@@ -194,11 +194,11 @@ function updateSale(id, fields) {
     }
   })();
 
-  return getSale(id);
+  return await getSale(id);
 }
 
-function changeSaleStatus(id, nextStatus, { actorEmail = "" } = {}) {
-  const currentRow = getSaleStatement.get(id);
+async function changeSaleStatus(id, nextStatus, { actorEmail = "" } = {}) {
+  const currentRow = await getSaleStatement.get(id);
   if (!currentRow) return null;
   const currentStatus = currentRow.status;
   const allowed = currentStatus === "Draft"
@@ -218,14 +218,14 @@ function changeSaleStatus(id, nextStatus, { actorEmail = "" } = {}) {
     throw error;
   }
 
-  const items = getItemsStatement.all(id);
+  const items = await getItemsStatement.all(id);
   const now = new Date().toISOString();
-  db.transaction(() => {
+  await db.transaction(async () => {
     const warehouseId = currentRow.warehouse_id;
     if (nextStatus === "Confirmed") {
       for (const item of items) {
         try {
-          applyStockChange({
+          await applyStockChange({
             inventoryItemId: item.inventory_item_id,
             warehouseId,
             change: -item.quantity,
@@ -244,7 +244,7 @@ function changeSaleStatus(id, nextStatus, { actorEmail = "" } = {}) {
     } else if (currentStatus === "Confirmed") {
       for (const item of items) {
         try {
-          applyStockChange({
+          await applyStockChange({
             inventoryItemId: item.inventory_item_id,
             warehouseId,
             change: item.quantity,
@@ -264,7 +264,7 @@ function changeSaleStatus(id, nextStatus, { actorEmail = "" } = {}) {
       }
     }
 
-    const result = updateStatusStatement.run(nextStatus, now, id, currentStatus);
+    const result = await updateStatusStatement.run(nextStatus, now, id, currentStatus);
     if (result.changes !== 1) {
       const error = new Error("The sale status has changed. Reload and try again.");
       error.code = "SALE_INVALID_TRANSITION";
@@ -272,20 +272,20 @@ function changeSaleStatus(id, nextStatus, { actorEmail = "" } = {}) {
     }
   })();
 
-  return getSale(id);
+  return await getSale(id);
 }
 
-function deleteSale(id) {
-  const sale = getSale(id);
+async function deleteSale(id) {
+  const sale = await getSale(id);
   if (!sale) return null;
   if (sale.status !== "Draft") {
     const error = new Error("Only draft sales can be deleted. Cancelled sales are retained for records.");
     error.code = "SALE_NOT_DELETABLE";
     throw error;
   }
-  db.transaction(() => {
-    deleteItemsStatement.run(id);
-    const result = deleteSaleStatement.run(id);
+  await db.transaction(async () => {
+    await deleteItemsStatement.run(id);
+    const result = await deleteSaleStatement.run(id);
     if (result.changes !== 1) {
       const error = new Error("Only draft sales can be deleted.");
       error.code = "SALE_NOT_DELETABLE";
@@ -295,12 +295,13 @@ function deleteSale(id) {
   return sale;
 }
 
+// Mutations run atomically (see db.atomic).
 module.exports = {
   SALE_STATUSES,
   listSales,
   getSale,
-  createSale,
-  updateSale,
-  changeSaleStatus,
-  deleteSale,
+  createSale: db.atomic(createSale),
+  updateSale: db.atomic(updateSale),
+  changeSaleStatus: db.atomic(changeSaleStatus),
+  deleteSale: db.atomic(deleteSale),
 };

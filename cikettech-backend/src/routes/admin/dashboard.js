@@ -3,8 +3,8 @@ const { getDashboard } = require("../../data/admin/dashboard");
 
 const router = express.Router();
 
-router.get("/", (req, res) => {
-  res.json(getDashboard());
+router.get("/", async (req, res) => {
+  res.json(await getDashboard());
 });
 
 module.exports = router;

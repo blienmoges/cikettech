@@ -1,15 +1,18 @@
 /**
- * SQLite reports foreign-key violations with different extended codes
- * depending on the action (RESTRICT surfaces as SQLITE_CONSTRAINT_TRIGGER,
- * deferred checks as SQLITE_CONSTRAINT_FOREIGNKEY), so match on the message.
+ * Database constraint errors, as translated by src/db (Postgres SQLSTATE
+ * 23505/23503/23514 become DB_UNIQUE/DB_FOREIGN_KEY/DB_CHECK). `constraint`
+ * holds the violated constraint or index name from the schema migrations.
  */
 function isForeignKeyError(error) {
-  return Boolean(
-    error &&
-      typeof error.code === "string" &&
-      error.code.startsWith("SQLITE_CONSTRAINT") &&
-      /FOREIGN KEY constraint failed/i.test(error.message || "")
-  );
+  return Boolean(error && error.code === "DB_FOREIGN_KEY");
 }
 
-module.exports = { isForeignKeyError };
+function isUniqueError(error, constraint) {
+  return Boolean(error && error.code === "DB_UNIQUE" && (!constraint || error.constraint === constraint));
+}
+
+function isCheckError(error, constraint) {
+  return Boolean(error && error.code === "DB_CHECK" && (!constraint || error.constraint === constraint));
+}
+
+module.exports = { isForeignKeyError, isUniqueError, isCheckError };

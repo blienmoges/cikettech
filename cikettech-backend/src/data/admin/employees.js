@@ -5,7 +5,7 @@ const EMPLOYEE_STATUSES = ["Active", "On Leave", "Inactive"];
 const listStatement = db.prepare(`
   SELECT * FROM employees
   ORDER BY CASE status WHEN 'Active' THEN 0 WHEN 'On Leave' THEN 1 ELSE 2 END,
-           full_name COLLATE NOCASE
+           lower(full_name)
 `);
 const getStatement = db.prepare("SELECT * FROM employees WHERE id = ?");
 const insertStatement = db.prepare(`
@@ -42,15 +42,15 @@ function encode(employee) {
   };
 }
 
-function listEmployees() {
-  return listStatement.all().map(decode);
+async function listEmployees() {
+  return (await listStatement.all()).map(decode);
 }
 
-function getEmployee(id) {
-  return decode(getStatement.get(id));
+async function getEmployee(id) {
+  return decode(await getStatement.get(id));
 }
 
-function createEmployee(fields) {
+async function createEmployee(fields) {
   const now = new Date().toISOString();
   const employee = {
     id: randomUUID(),
@@ -58,32 +58,33 @@ function createEmployee(fields) {
     created_at: now,
     updated_at: now,
   };
-  insertStatement.run(encode(employee));
-  return getEmployee(employee.id);
+  await insertStatement.run(encode(employee));
+  return await getEmployee(employee.id);
 }
 
-function updateEmployee(id, fields) {
-  const existing = getEmployee(id);
+async function updateEmployee(id, fields) {
+  const existing = await getEmployee(id);
   if (!existing) return null;
   const employee = { ...existing, ...fields, updated_at: new Date().toISOString() };
   delete employee.base_salary_minor;
   if (fields.base_salary_minor !== undefined) employee.base_salary = fields.base_salary_minor / 100;
-  updateStatement.run(encode(employee));
-  return getEmployee(id);
+  await updateStatement.run(encode(employee));
+  return await getEmployee(id);
 }
 
-function deleteEmployee(id) {
-  const employee = getEmployee(id);
+async function deleteEmployee(id) {
+  const employee = await getEmployee(id);
   if (!employee) return null;
-  deleteStatement.run(id);
+  await deleteStatement.run(id);
   return employee;
 }
 
+// Mutations run atomically (see db.atomic).
 module.exports = {
   EMPLOYEE_STATUSES,
   listEmployees,
   getEmployee,
-  createEmployee,
-  updateEmployee,
-  deleteEmployee,
+  createEmployee: db.atomic(createEmployee),
+  updateEmployee: db.atomic(updateEmployee),
+  deleteEmployee: db.atomic(deleteEmployee),
 };

@@ -9,7 +9,7 @@ const registerStatement = db.prepare(`
   FROM employees e
   LEFT JOIN attendance_records a ON a.employee_id = e.id AND a.attendance_date = @date
   WHERE e.status <> 'Inactive' OR a.id IS NOT NULL
-  ORDER BY e.department COLLATE NOCASE, e.full_name COLLATE NOCASE
+  ORDER BY lower(e.department), lower(e.full_name)
 `);
 const recordsStatement = db.prepare(`
   SELECT a.*, e.full_name, e.employee_number, e.department
@@ -17,7 +17,7 @@ const recordsStatement = db.prepare(`
   WHERE (@employee IS NULL OR a.employee_id = @employee)
     AND (@from_date IS NULL OR a.attendance_date >= @from_date)
     AND (@to_date IS NULL OR a.attendance_date <= @to_date)
-  ORDER BY a.attendance_date DESC, e.full_name COLLATE NOCASE
+  ORDER BY a.attendance_date DESC, lower(e.full_name)
   LIMIT 5000
 `);
 const summaryStatement = db.prepare(`
@@ -26,7 +26,7 @@ const summaryStatement = db.prepare(`
   JOIN attendance_records a ON a.employee_id = e.id
   WHERE a.attendance_date >= @from_date AND a.attendance_date <= @to_date
   GROUP BY e.id, a.status
-  ORDER BY e.full_name COLLATE NOCASE
+  ORDER BY lower(e.full_name)
 `);
 const upsertStatement = db.prepare(`
   INSERT INTO attendance_records (id, employee_id, attendance_date, status, check_in, check_out, notes, recorded_by, created_at, updated_at)
@@ -37,24 +37,24 @@ const upsertStatement = db.prepare(`
 `);
 const deleteStatement = db.prepare("DELETE FROM attendance_records WHERE employee_id = ? AND attendance_date = ?");
 
-function getRegister(date) {
-  return registerStatement.all({ date });
+async function getRegister(date) {
+  return await registerStatement.all({ date });
 }
 
-function listRecords({ employeeId = null, fromDate = null, toDate = null } = {}) {
-  return recordsStatement.all({ employee: employeeId, from_date: fromDate, to_date: toDate });
+async function listRecords({ employeeId = null, fromDate = null, toDate = null } = {}) {
+  return await recordsStatement.all({ employee: employeeId, from_date: fromDate, to_date: toDate });
 }
 
 /** records: [{ employee_id, status | null, check_in, check_out, notes }] — a null status clears the day. */
-function saveRegister(date, records, { actorEmail = "" } = {}) {
+async function saveRegister(date, records, { actorEmail = "" } = {}) {
   const now = new Date().toISOString();
-  db.transaction(() => {
+  await db.transaction(async () => {
     for (const record of records) {
       if (!record.status) {
-        deleteStatement.run(record.employee_id, date);
+        await deleteStatement.run(record.employee_id, date);
         continue;
       }
-      upsertStatement.run({
+      await upsertStatement.run({
         id: randomUUID(),
         employee_id: record.employee_id,
         attendance_date: date,
@@ -67,14 +67,14 @@ function saveRegister(date, records, { actorEmail = "" } = {}) {
       });
     }
   })();
-  return getRegister(date);
+  return await getRegister(date);
 }
 
-function getMonthlySummary(month) {
+async function getMonthlySummary(month) {
   const fromDate = `${month}-01`;
   const toDate = `${month}-31`;
   const employees = new Map();
-  for (const row of summaryStatement.all({ from_date: fromDate, to_date: toDate })) {
+  for (const row of await summaryStatement.all({ from_date: fromDate, to_date: toDate })) {
     if (!employees.has(row.employee_id)) {
       employees.set(row.employee_id, {
         employee_id: row.employee_id,
@@ -92,4 +92,11 @@ function getMonthlySummary(month) {
   return { month, statuses: ATTENDANCE_STATUSES, employees: [...employees.values()] };
 }
 
-module.exports = { ATTENDANCE_STATUSES, getRegister, listRecords, saveRegister, getMonthlySummary };
+// Mutations run atomically (see db.atomic).
+module.exports = {
+  ATTENDANCE_STATUSES,
+  getRegister,
+  listRecords,
+  saveRegister: db.atomic(saveRegister),
+  getMonthlySummary,
+};

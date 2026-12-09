@@ -1,15 +1,17 @@
 const path = require("path");
 const express = require("express");
+// Must load before any router is built: lets async handlers reject into next().
+require("./utils/asyncRoutes");
 const cors = require("cors");
 const helmet = require("helmet");
 
 const { seedAll } = require("./db/seed");
-const { db, ensureCollection } = require("./db");
-const { runMigrations } = require("./db/migrations");
-runMigrations(db);
+const { db, onInit, initDatabase, ensureCollection } = require("./db");
+// Startup database work (migrations, then the tasks queued here and by the
+// modules required below) runs once; requests wait for it (see below).
 seedAll();
-ensureCollection("performanceMetrics");
-ensureCollection("analyticsEvents");
+onInit(() => ensureCollection("performanceMetrics"));
+onInit(() => ensureCollection("analyticsEvents"));
 
 const homeRoutes = require("./routes/home");
 const aboutRoutes = require("./routes/about");
@@ -65,6 +67,15 @@ const { requireAuthForMutations, requireAuth, requireRole } = require("./middlew
 
 const app = express();
 
+// Every request waits until migrations and seeding have finished. server.js
+// also awaits this before listening, so in production it is already settled.
+const ready = initDatabase();
+ready.catch((error) => console.error("[db] startup failed:", error));
+app.locals.ready = ready;
+app.use((req, res, next) => {
+  ready.then(() => next(), next);
+});
+
 const allowedOrigins = (process.env.ALLOWED_ORIGINS || "http://localhost:3000")
   .split(",")
   .map((origin) => origin.trim())
@@ -94,7 +105,7 @@ app.get("/api/health", (req, res) => {
   res.json({ status: "ok" });
 });
 
-app.post("/api/metrics", (req, res) => {
+app.post("/api/metrics", async (req, res) => {
   const { metrics, path: pagePath } = req.body || {};
   if (!metrics || typeof metrics !== "object" || typeof pagePath !== "string" || pagePath.length > 200) {
     return res.status(400).json({ error: "Valid metrics and path are required." });
@@ -103,19 +114,19 @@ app.post("/api/metrics", (req, res) => {
     ["lcp", "cls", "inp"].filter((key) => Number.isFinite(Number(metrics[key]))).map((key) => [key, Number(metrics[key])])
   );
   if (!Object.keys(safeMetrics).length) return res.status(400).json({ error: "At least one metric is required." });
-  db.prepare("INSERT INTO performanceMetrics (id, data) VALUES (?, ?)").run(
+  await db.prepare(`INSERT INTO "performanceMetrics" (id, data) VALUES (?, ?)`).run(
     `${Date.now()}-${Math.random().toString(36).slice(2)}`,
     JSON.stringify({ path: pagePath, metrics: safeMetrics, createdAt: new Date().toISOString() })
   );
   res.status(204).end();
 });
 
-app.post("/api/analytics/events", (req, res) => {
+app.post("/api/analytics/events", async (req, res) => {
   const { type, path: pagePath, visitorId, locale, device } = req.body || {};
   if (type !== "pageview" || typeof pagePath !== "string" || pagePath.length > 200 || typeof visitorId !== "string") {
     return res.status(400).json({ error: "Invalid analytics event." });
   }
-  db.prepare("INSERT INTO analyticsEvents (id, data) VALUES (?, ?)").run(
+  await db.prepare(`INSERT INTO "analyticsEvents" (id, data) VALUES (?, ?)`).run(
     `${Date.now()}-${Math.random().toString(36).slice(2)}`,
     JSON.stringify({ type, path: pagePath, visitorId: visitorId.slice(0, 100), locale: locale === "am" ? "am" : "en", device: ["Desktop", "Mobile", "Tablet"].includes(device) ? device : "Desktop", createdAt: new Date().toISOString() })
   );

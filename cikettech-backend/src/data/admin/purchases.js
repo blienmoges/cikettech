@@ -20,7 +20,7 @@ const getItemsStatement = db.prepare(`
   FROM purchase_items pi
   JOIN inventory_items i ON i.id = pi.inventory_item_id
   WHERE pi.purchase_id = ?
-  ORDER BY pi.rowid
+  ORDER BY pi.seq
 `);
 const updateItemCostStatement = db.prepare(
   "UPDATE inventory_items SET unit_cost_minor = ? WHERE id = ?"
@@ -62,12 +62,12 @@ function toAmount(minorUnits) {
   return minorUnits / 100;
 }
 
-function approvalThresholdMinor() {
-  return Math.round(Number(getSetting("purchase_approval_threshold") || 0) * 100);
+async function approvalThresholdMinor() {
+  return Math.round(Number(await getSetting("purchase_approval_threshold") || 0) * 100);
 }
 
-function approvalRequired(totalMinor) {
-  return totalMinor >= approvalThresholdMinor();
+async function approvalRequired(totalMinor) {
+  return totalMinor >= await approvalThresholdMinor();
 }
 
 function decodeItem(item) {
@@ -75,7 +75,7 @@ function decodeItem(item) {
   return { ...record, unit_cost: toAmount(unitCostMinor), line_total: toAmount(lineTotalMinor) };
 }
 
-function decodeSummary(row) {
+async function decodeSummary(row) {
   return {
     id: row.id,
     supplier_id: row.supplier_id,
@@ -87,7 +87,7 @@ function decodeSummary(row) {
     total_amount: toAmount(row.total_amount_minor),
     notes: row.notes,
     approval_status: row.approval_status,
-    approval_required: approvalRequired(row.total_amount_minor),
+    approval_required: await approvalRequired(row.total_amount_minor),
     requested_by: row.requested_by,
     requested_at: row.requested_at,
     decided_by: row.decided_by,
@@ -98,17 +98,17 @@ function decodeSummary(row) {
   };
 }
 
-function decodePurchase(row) {
+async function decodePurchase(row) {
   if (!row) return null;
-  return { ...decodeSummary(row), items: getItemsStatement.all(row.id).map(decodeItem) };
+  return { ...(await decodeSummary(row)), items: (await getItemsStatement.all(row.id)).map(decodeItem) };
 }
 
-function getPurchase(id) {
-  return decodePurchase(getPurchaseStatement.get(id));
+async function getPurchase(id) {
+  return await decodePurchase(await getPurchaseStatement.get(id));
 }
 
-function listPurchases() {
-  return listStatement.all().map(decodeSummary);
+async function listPurchases() {
+  return Promise.all((await listStatement.all()).map(decodeSummary));
 }
 
 function normalizeItems(items) {
@@ -135,9 +135,9 @@ function itemsSignature(items) {
     .join("|");
 }
 
-function receiveStock(purchaseId, warehouseId, items, { actorEmail, now }) {
+async function receiveStock(purchaseId, warehouseId, items, { actorEmail, now }) {
   for (const item of items) {
-    applyStockChange({
+    await applyStockChange({
       inventoryItemId: item.inventory_item_id,
       warehouseId,
       change: item.quantity,
@@ -148,12 +148,12 @@ function receiveStock(purchaseId, warehouseId, items, { actorEmail, now }) {
       now,
     });
     // Remember the latest cost so reorders and valuations use a current price.
-    updateItemCostStatement.run(item.unit_cost_minor, item.inventory_item_id);
+    await updateItemCostStatement.run(item.unit_cost_minor, item.inventory_item_id);
   }
 }
 
-function assertApprovedFor(status, approvalStatus, totalMinor) {
-  if ((status === "Ordered" || status === "Received") && approvalRequired(totalMinor) && approvalStatus !== "Approved") {
+async function assertApprovedFor(status, approvalStatus, totalMinor) {
+  if ((status === "Ordered" || status === "Received") && await approvalRequired(totalMinor) && approvalStatus !== "Approved") {
     throw purchaseError(
       "This purchase must be approved before it can be ordered or received. Submit it for approval first.",
       "PURCHASE_APPROVAL_REQUIRED"
@@ -161,18 +161,18 @@ function assertApprovedFor(status, approvalStatus, totalMinor) {
   }
 }
 
-function createPurchase(fields, { actorEmail = "" } = {}) {
+async function createPurchase(fields, { actorEmail = "" } = {}) {
   const items = normalizeItems(fields.items);
   const totalAmountMinor = totalFor(items);
   if (!Number.isSafeInteger(totalAmountMinor)) {
     throw purchaseError("Purchase total exceeds the supported amount.", "PURCHASE_TOTAL_OVERFLOW");
   }
-  assertApprovedFor(fields.status, "Not Submitted", totalAmountMinor);
+  await assertApprovedFor(fields.status, "Not Submitted", totalAmountMinor);
   const now = new Date().toISOString();
   const purchase = {
     id: randomUUID(),
     supplier_id: fields.supplier_id,
-    warehouse_id: resolveWarehouseId(fields.warehouse_id),
+    warehouse_id: await resolveWarehouseId(fields.warehouse_id),
     purchase_date: fields.purchase_date,
     status: fields.status,
     total_amount_minor: totalAmountMinor,
@@ -181,23 +181,23 @@ function createPurchase(fields, { actorEmail = "" } = {}) {
     updated_at: now,
   };
 
-  db.transaction(() => {
-    insertPurchaseStatement.run(purchase);
-    for (const item of items) insertItemStatement.run({ ...item, purchase_id: purchase.id });
-    if (purchase.status === "Received") receiveStock(purchase.id, purchase.warehouse_id, items, { actorEmail, now });
+  await db.transaction(async () => {
+    await insertPurchaseStatement.run(purchase);
+    for (const item of items) await insertItemStatement.run({ ...item, purchase_id: purchase.id });
+    if (purchase.status === "Received") await receiveStock(purchase.id, purchase.warehouse_id, items, { actorEmail, now });
   })();
 
-  return getPurchase(purchase.id);
+  return await getPurchase(purchase.id);
 }
 
-function updatePurchase(id, fields, { actorEmail = "" } = {}) {
-  const currentRow = getPurchaseStatement.get(id);
+async function updatePurchase(id, fields, { actorEmail = "" } = {}) {
+  const currentRow = await getPurchaseStatement.get(id);
   if (!currentRow) return null;
   if (currentRow.status === "Received" || currentRow.status === "Cancelled") {
     throw purchaseError("Received or cancelled purchases cannot be changed.", "PURCHASE_FINALIZED");
   }
 
-  const existingItems = getItemsStatement.all(id).map((item) => ({
+  const existingItems = (await getItemsStatement.all(id)).map((item) => ({
     inventory_item_id: item.inventory_item_id,
     quantity: item.quantity,
     unit_cost_minor: item.unit_cost_minor,
@@ -213,7 +213,7 @@ function updatePurchase(id, fields, { actorEmail = "" } = {}) {
     throw purchaseError("An ordered purchase cannot be returned to Draft.", "PURCHASE_INVALID_TRANSITION");
   }
   const supplierId = fields.supplier_id ?? currentRow.supplier_id;
-  const warehouseId = fields.warehouse_id === undefined ? currentRow.warehouse_id : resolveWarehouseId(fields.warehouse_id);
+  const warehouseId = fields.warehouse_id === undefined ? currentRow.warehouse_id : await resolveWarehouseId(fields.warehouse_id);
 
   // Changing what is being bought (or from whom) invalidates any approval.
   const contentChanged = supplierId !== currentRow.supplier_id ||
@@ -228,7 +228,7 @@ function updatePurchase(id, fields, { actorEmail = "" } = {}) {
       decided_at: currentRow.decided_at,
       approval_note: currentRow.approval_note,
     };
-  if (nextStatus !== "Cancelled") assertApprovedFor(nextStatus, approval.approval_status, totalAmountMinor);
+  if (nextStatus !== "Cancelled") await assertApprovedFor(nextStatus, approval.approval_status, totalAmountMinor);
 
   const now = new Date().toISOString();
   const purchase = {
@@ -243,30 +243,30 @@ function updatePurchase(id, fields, { actorEmail = "" } = {}) {
     updated_at: now,
   };
 
-  db.transaction(() => {
+  await db.transaction(async () => {
     if (fields.items !== undefined) {
-      deleteItemsStatement.run(id);
-      for (const item of items) insertItemStatement.run({ ...item, id: randomUUID(), purchase_id: id });
+      await deleteItemsStatement.run(id);
+      for (const item of items) await insertItemStatement.run({ ...item, id: randomUUID(), purchase_id: id });
     }
-    updatePurchaseStatement.run(purchase);
+    await updatePurchaseStatement.run(purchase);
     if (currentRow.status !== "Received" && nextStatus === "Received") {
-      receiveStock(id, warehouseId, items, { actorEmail, now });
+      await receiveStock(id, warehouseId, items, { actorEmail, now });
     }
   })();
 
-  return getPurchase(id);
+  return await getPurchase(id);
 }
 
 /** Draft → Pending approval. */
-function submitPurchaseForApproval(id, { actorEmail }) {
-  const row = getPurchaseStatement.get(id);
+async function submitPurchaseForApproval(id, { actorEmail }) {
+  const row = await getPurchaseStatement.get(id);
   if (!row) return null;
   if (row.status !== "Draft") throw purchaseError("Only draft purchases can be submitted for approval.", "PURCHASE_INVALID_TRANSITION");
   if (!["Not Submitted", "Rejected"].includes(row.approval_status)) {
     throw purchaseError(`This purchase is already ${row.approval_status.toLowerCase()}.`, "PURCHASE_INVALID_TRANSITION");
   }
   const now = new Date().toISOString();
-  const result = updateApprovalStatement.run({
+  const result = await updateApprovalStatement.run({
     id,
     expected_status: row.approval_status,
     approval_status: "Pending",
@@ -278,12 +278,12 @@ function submitPurchaseForApproval(id, { actorEmail }) {
     updated_at: now,
   });
   if (result.changes !== 1) throw purchaseError("The purchase changed. Reload and try again.", "PURCHASE_INVALID_TRANSITION");
-  return getPurchase(id);
+  return await getPurchase(id);
 }
 
 /** Pending → Approved / Rejected. Requesters cannot approve their own request (except Administrators). */
-function decidePurchaseApproval(id, decision, { actorEmail, actorRole, note = "" }) {
-  const row = getPurchaseStatement.get(id);
+async function decidePurchaseApproval(id, decision, { actorEmail, actorRole, note = "" }) {
+  const row = await getPurchaseStatement.get(id);
   if (!row) return null;
   if (row.status !== "Draft" || row.approval_status !== "Pending") {
     throw purchaseError("Only purchases awaiting approval can be approved or rejected.", "PURCHASE_INVALID_TRANSITION");
@@ -295,7 +295,7 @@ function decidePurchaseApproval(id, decision, { actorEmail, actorRole, note = ""
     throw purchaseError("Give a reason when rejecting a purchase.", "PURCHASE_NOTE_REQUIRED");
   }
   const now = new Date().toISOString();
-  const result = updateApprovalStatement.run({
+  const result = await updateApprovalStatement.run({
     id,
     expected_status: "Pending",
     approval_status: decision,
@@ -307,31 +307,32 @@ function decidePurchaseApproval(id, decision, { actorEmail, actorRole, note = ""
     updated_at: now,
   });
   if (result.changes !== 1) throw purchaseError("The purchase changed. Reload and try again.", "PURCHASE_INVALID_TRANSITION");
-  return getPurchase(id);
+  return await getPurchase(id);
 }
 
-function deletePurchase(id) {
-  const purchase = getPurchase(id);
+async function deletePurchase(id) {
+  const purchase = await getPurchase(id);
   if (!purchase) return null;
   if (["Received", "Ordered"].includes(purchase.status)) {
     throw purchaseError("Ordered or received purchases cannot be deleted.", "PURCHASE_NOT_DELETABLE");
   }
-  db.transaction(() => {
-    deleteItemsStatement.run(id);
-    deletePurchaseStatement.run(id);
+  await db.transaction(async () => {
+    await deleteItemsStatement.run(id);
+    await deletePurchaseStatement.run(id);
   })();
   return purchase;
 }
 
+// Mutations run atomically (see db.atomic).
 module.exports = {
   PURCHASE_STATUSES,
   APPROVAL_STATUSES,
   approvalRequired,
   listPurchases,
   getPurchase,
-  createPurchase,
-  updatePurchase,
-  submitPurchaseForApproval,
-  decidePurchaseApproval,
-  deletePurchase,
+  createPurchase: db.atomic(createPurchase),
+  updatePurchase: db.atomic(updatePurchase),
+  submitPurchaseForApproval: db.atomic(submitPurchaseForApproval),
+  decidePurchaseApproval: db.atomic(decidePurchaseApproval),
+  deletePurchase: db.atomic(deletePurchase),
 };

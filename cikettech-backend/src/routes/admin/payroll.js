@@ -15,36 +15,36 @@ const router = express.Router();
 
 function respond(error, res) {
   if (error.status && error.code) return res.status(error.status).json({ error: error.message });
-  if (error.code === "SQLITE_CONSTRAINT_UNIQUE") {
+  if (error.code === "DB_UNIQUE") {
     return res.status(409).json({ error: "A payroll run already exists for this period. Cancel it first to start over." });
   }
   throw error;
 }
 
-router.get("/", (req, res) => {
-  res.json(listRuns());
+router.get("/", async (req, res) => {
+  res.json(await listRuns());
 });
 
-router.post("/", (req, res) => {
+router.post("/", async (req, res) => {
   const body = req.body || {};
   const errors = [];
   if (!isValidMonth(body.period)) errors.push("Period must be a month in YYYY-MM format.");
   const notes = text(errors, body.notes ?? "", "Notes", { max: 2000 });
   if (errors.length) return res.status(400).json({ error: "Validation failed.", details: errors });
   try {
-    res.status(201).json(createRun({ period: body.period, notes }, { actorEmail: req.user.email }));
+    res.status(201).json(await createRun({ period: body.period, notes }, { actorEmail: req.user.email }));
   } catch (error) {
     return respond(error, res);
   }
 });
 
-router.get("/:id", (req, res) => {
-  const run = getRun(req.params.id);
+router.get("/:id", async (req, res) => {
+  const run = await getRun(req.params.id);
   if (!run) return res.status(404).json({ error: "Payroll run not found." });
   res.json(run);
 });
 
-router.put("/:id/lines/:lineId", (req, res) => {
+router.put("/:id/lines/:lineId", async (req, res) => {
   const body = req.body || {};
   const errors = [];
   const fields = {};
@@ -60,7 +60,7 @@ router.put("/:id/lines/:lineId", (req, res) => {
   }
   if (errors.length) return res.status(400).json({ error: "Validation failed.", details: errors });
   try {
-    const run = updateLine(req.params.id, req.params.lineId, fields);
+    const run = await updateLine(req.params.id, req.params.lineId, fields);
     if (!run) return res.status(404).json({ error: "Payroll line not found." });
     res.json(run);
   } catch (error) {
@@ -68,9 +68,9 @@ router.put("/:id/lines/:lineId", (req, res) => {
   }
 });
 
-router.post("/:id/recalculate", (req, res) => {
+router.post("/:id/recalculate", async (req, res) => {
   try {
-    const run = recalculateRun(req.params.id);
+    const run = await recalculateRun(req.params.id);
     if (!run) return res.status(404).json({ error: "Payroll run not found." });
     res.locals.auditAction = "RECALCULATE";
     res.json(run);
@@ -79,7 +79,7 @@ router.post("/:id/recalculate", (req, res) => {
   }
 });
 
-router.patch("/:id/status", (req, res) => {
+router.patch("/:id/status", async (req, res) => {
   const { status } = req.body || {};
   if (!["Approved", "Paid", "Draft", "Cancelled"].includes(status)) {
     return res.status(400).json({ error: "Status must be Approved, Paid, Draft, or Cancelled." });
@@ -94,7 +94,7 @@ router.patch("/:id/status", (req, res) => {
   const payDate = status === "Paid" ? date(errors, req.body.pay_date ?? today(), "Pay date") : null;
   if (errors.length) return res.status(400).json({ error: "Validation failed.", details: errors });
   try {
-    const run = changeRunStatus(req.params.id, status, { actorEmail: req.user.email, payDate });
+    const run = await changeRunStatus(req.params.id, status, { actorEmail: req.user.email, payDate });
     if (!run) return res.status(404).json({ error: "Payroll run not found." });
     res.locals.auditAction = { Approved: "APPROVE", Paid: "PAY", Draft: "REOPEN", Cancelled: "CANCEL" }[status];
     res.json(run);
@@ -103,12 +103,12 @@ router.patch("/:id/status", (req, res) => {
   }
 });
 
-router.delete("/:id", (req, res) => {
+router.delete("/:id", async (req, res) => {
   if (req.user?.role !== "Administrator") {
     return res.status(403).json({ error: "Only Administrators can delete payroll runs." });
   }
   try {
-    const run = deleteRun(req.params.id);
+    const run = await deleteRun(req.params.id);
     if (!run) return res.status(404).json({ error: "Payroll run not found." });
     res.json({ message: "Deleted.", run });
   } catch (error) {

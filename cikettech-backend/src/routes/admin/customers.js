@@ -44,40 +44,40 @@ function validate(body, existing) {
   return { errors, values };
 }
 
-router.get("/", (req, res) => {
-  res.json(listCustomers());
+router.get("/", async (req, res) => {
+  res.json(await listCustomers());
 });
 
-router.post("/", (req, res) => {
-  const { errors, values } = validate(req.body || {});
+router.post("/", async (req, res) => {
+  const { errors, values } = await validate(req.body || {});
   if (errors.length) return res.status(400).json({ error: "Validation failed.", details: errors });
-  res.status(201).json(createCustomer(values));
+  res.status(201).json(await createCustomer(values));
 });
 
-router.get("/:id", (req, res) => {
-  const customer = getCustomer(req.params.id);
+router.get("/:id", async (req, res) => {
+  const customer = await getCustomer(req.params.id);
   if (!customer) return res.status(404).json({ error: "Customer not found." });
   res.json(customer);
 });
 
-function handleUpdate(req, res) {
-  const existing = getCustomer(req.params.id);
+async function handleUpdate(req, res) {
+  const existing = await getCustomer(req.params.id);
   if (!existing) return res.status(404).json({ error: "Customer not found." });
-  const { errors, values } = validate(req.body || {}, existing);
+  const { errors, values } = await validate(req.body || {}, existing);
   if (errors.length) return res.status(400).json({ error: "Validation failed.", details: errors });
-  res.json(updateCustomer(req.params.id, values));
+  res.json(await updateCustomer(req.params.id, values));
 }
 
 router.put("/:id", handleUpdate);
 router.patch("/:id", handleUpdate);
 
-router.delete("/:id", (req, res) => {
+router.delete("/:id", async (req, res) => {
   if (req.user?.role !== "Administrator") {
     return res.status(403).json({ error: "Only Administrators can delete customers." });
   }
   let customer;
   try {
-    customer = deleteCustomer(req.params.id);
+    customer = await deleteCustomer(req.params.id);
   } catch (error) {
     if (isForeignKeyError(error)) {
       return res.status(409).json({ error: "Customers referenced by sales records cannot be deleted." });

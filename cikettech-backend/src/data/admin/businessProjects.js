@@ -50,15 +50,15 @@ function decodeProject(row) {
   };
 }
 
-function listBusinessProjects() {
-  return listStatement.all().map(decodeProject);
+async function listBusinessProjects() {
+  return (await listStatement.all()).map(decodeProject);
 }
 
-function getBusinessProject(id) {
-  return decodeProject(getStatement.get(id));
+async function getBusinessProject(id) {
+  return decodeProject(await getStatement.get(id));
 }
 
-function createBusinessProject(fields) {
+async function createBusinessProject(fields) {
   const now = new Date().toISOString();
   const project = {
     id: randomUUID(),
@@ -68,12 +68,12 @@ function createBusinessProject(fields) {
     updated_at: now,
   };
   delete project.budget;
-  insertStatement.run(project);
-  return getBusinessProject(project.id);
+  await insertStatement.run(project);
+  return await getBusinessProject(project.id);
 }
 
-function updateBusinessProject(id, fields) {
-  if (!getBusinessProject(id)) return null;
+async function updateBusinessProject(id, fields) {
+  if (!await getBusinessProject(id)) return null;
   const project = {
     id,
     ...fields,
@@ -81,22 +81,23 @@ function updateBusinessProject(id, fields) {
     updated_at: new Date().toISOString(),
   };
   delete project.budget;
-  updateStatement.run(project);
-  return getBusinessProject(id);
+  await updateStatement.run(project);
+  return await getBusinessProject(id);
 }
 
-function deleteBusinessProject(id) {
-  const project = getBusinessProject(id);
+async function deleteBusinessProject(id) {
+  const project = await getBusinessProject(id);
   if (!project) return null;
-  deleteStatement.run(id);
+  await deleteStatement.run(id);
   return project;
 }
 
+// Mutations run atomically (see db.atomic).
 module.exports = {
   BUSINESS_PROJECT_STATUSES,
   listBusinessProjects,
   getBusinessProject,
-  createBusinessProject,
-  updateBusinessProject,
-  deleteBusinessProject,
+  createBusinessProject: db.atomic(createBusinessProject),
+  updateBusinessProject: db.atomic(updateBusinessProject),
+  deleteBusinessProject: db.atomic(deleteBusinessProject),
 };

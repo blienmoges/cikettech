@@ -9,7 +9,7 @@ function isValidDate(value) {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
-router.get("/", (req, res) => {
+router.get("/", async (req, res) => {
   const fromDate = req.query.from || null;
   const toDate = req.query.to || null;
   if (fromDate && !isValidDate(fromDate)) {
@@ -21,7 +21,7 @@ router.get("/", (req, res) => {
   if (fromDate && toDate && fromDate > toDate) {
     return res.status(400).json({ error: "From date cannot be after to date." });
   }
-  res.json(getReport({ fromDate, toDate }));
+  res.json(await getReport({ fromDate, toDate }));
 });
 
 module.exports = router;

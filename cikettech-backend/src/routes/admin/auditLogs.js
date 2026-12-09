@@ -28,7 +28,7 @@ function parseInteger(value, defaultValue, maximum) {
   return Number.isSafeInteger(number) && number <= maximum ? number : null;
 }
 
-router.get("/", (req, res) => {
+router.get("/", async (req, res) => {
   const limit = parseInteger(req.query.limit, 50, 200);
   const offset = parseInteger(req.query.offset, 0, Number.MAX_SAFE_INTEGER);
   const entityType = req.query.entity_type || null;
@@ -39,7 +39,7 @@ router.get("/", (req, res) => {
   if (entityType !== null && (typeof entityType !== "string" || !ENTITY_TYPES.has(entityType))) {
     return res.status(400).json({ error: "Entity type is invalid." });
   }
-  res.json(listAuditLogs({ entityType, limit, offset }));
+  res.json(await listAuditLogs({ entityType, limit, offset }));
 });
 
 module.exports = router;

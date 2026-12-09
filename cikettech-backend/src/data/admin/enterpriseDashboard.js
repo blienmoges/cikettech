@@ -98,55 +98,55 @@ const statements = {
  * One payload for the enterprise overview. Each section is only included when
  * the viewer's role may read the underlying module.
  */
-function getEnterpriseDashboard(role, onDate = today()) {
+async function getEnterpriseDashboard(role, onDate = today()) {
   const from = monthStart(onDate);
   const previous = previousMonthRange(onDate);
   const result = { as_of: new Date().toISOString(), date: onDate };
 
   if (canRead(role, "sales")) {
     const months = lastMonths(onDate, 6);
-    const series = new Map(statements.salesByMonth.all(`${months[0]}-01`).map((row) => [row.month, row]));
-    const current = statements.salesInRange.get(from, onDate);
-    const last = statements.salesInRange.get(previous.from, previous.to);
+    const series = new Map((await statements.salesByMonth.all(`${months[0]}-01`)).map((row) => [row.month, row]));
+    const current = await statements.salesInRange.get(from, onDate);
+    const last = await statements.salesInRange.get(previous.from, previous.to);
     result.sales = {
       month_to_date: amount(current.total),
       month_to_date_count: current.count,
       previous_month: amount(last.total),
-      draft_count: statements.draftSales.get().count,
+      draft_count: (await statements.draftSales.get()).count,
       by_month: months.map((month) => ({
         month,
         total: amount(series.get(month)?.total),
         count: series.get(month)?.count || 0,
       })),
-      top_customers: statements.topCustomers.all(`${months[0]}-01`).map((row) => ({ ...row, total: amount(row.total) })),
+      top_customers: (await statements.topCustomers.all(`${months[0]}-01`)).map((row) => ({ ...row, total: amount(row.total) })),
     };
   }
 
   if (canRead(role, "invoices") || canRead(role, "finance_reports")) {
-    const open = statements.receivables.get(onDate, onDate);
+    const open = await statements.receivables.get(onDate, onDate);
     result.finance = {
       receivables: amount(open.total),
       open_invoices: open.count,
       overdue_invoices: open.overdue_count,
       overdue_amount: amount(open.overdue_total),
-      draft_invoices: statements.draftInvoices.get().count,
+      draft_invoices: (await statements.draftInvoices.get()).count,
     };
     if (canRead(role, "finance_reports")) {
-      result.finance.cash_received_month = amount(statements.cashInRange.get(from, onDate).total);
-      result.finance.expenses_month = amount(statements.expensesInRange.get(from, onDate).total);
+      result.finance.cash_received_month = amount((await statements.cashInRange.get(from, onDate)).total);
+      result.finance.expenses_month = amount((await statements.expensesInRange.get(from, onDate)).total);
     }
   }
 
   if (canRead(role, "inventory")) {
-    const stock = statements.inventory.get();
+    const stock = await statements.inventory.get();
     result.inventory = {
       items: stock.items,
       units: stock.units,
       value: amount(stock.value_minor),
       low_stock: stock.low_stock,
       out_of_stock: stock.out_of_stock,
-      warehouses: statements.warehouses.get().count,
-      alerts: listStockAlerts().slice(0, 8).map((item) => ({
+      warehouses: (await statements.warehouses.get()).count,
+      alerts: (await listStockAlerts()).slice(0, 8).map((item) => ({
         id: item.id,
         item_name: item.item_name,
         sku: item.sku,
@@ -159,7 +159,7 @@ function getEnterpriseDashboard(role, onDate = today()) {
   }
 
   if (canRead(role, "purchases")) {
-    const queues = statements.purchaseQueues.get();
+    const queues = await statements.purchaseQueues.get();
     result.purchases = {
       pending_approval: queues.pending_approval,
       approved_not_ordered: queues.approved_not_ordered,
@@ -169,16 +169,16 @@ function getEnterpriseDashboard(role, onDate = today()) {
   }
 
   if (canRead(role, "employees")) {
-    const staff = statements.employees.get();
+    const staff = await statements.employees.get();
     result.people = { total: staff.total, active: staff.active, on_leave_status: staff.on_leave };
     if (canRead(role, "attendance")) {
-      const counts = Object.fromEntries(statements.attendanceToday.all(onDate).map((row) => [row.status, row.count]));
+      const counts = Object.fromEntries((await statements.attendanceToday.all(onDate)).map((row) => [row.status, row.count]));
       result.people.attendance_today = counts;
       result.people.attendance_recorded = Object.values(counts).reduce((sum, value) => sum + value, 0);
     }
     if (canRead(role, "leave")) {
-      result.people.pending_leave = statements.pendingLeave.get().count;
-      result.people.on_leave_today = listOnLeave(onDate).map((row) => ({
+      result.people.pending_leave = (await statements.pendingLeave.get()).count;
+      result.people.on_leave_today = (await listOnLeave(onDate)).map((row) => ({
         id: row.id,
         full_name: row.full_name,
         leave_type: row.leave_type,
@@ -186,12 +186,12 @@ function getEnterpriseDashboard(role, onDate = today()) {
       }));
     }
     if (canRead(role, "payroll")) {
-      result.people.open_payroll = statements.payrollQueues.all().map((row) => ({ ...row, net: amount(row.net) }));
+      result.people.open_payroll = (await statements.payrollQueues.all()).map((row) => ({ ...row, net: amount(row.net) }));
     }
   }
 
   if (canRead(role, "business_projects")) {
-    result.projects = statements.projects.get(onDate);
+    result.projects = await statements.projects.get(onDate);
   }
 
   return result;

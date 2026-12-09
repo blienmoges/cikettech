@@ -25,13 +25,13 @@ function isValidDate(value) {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
-function validate(body, existing) {
+async function validate(body, existing) {
   const errors = [];
   const values = {};
   const supplierId = body.supplier_id === undefined && existing ? existing.supplier_id : body.supplier_id;
   if (typeof supplierId !== "string" || !supplierId.trim()) {
     errors.push("Supplier is required.");
-  } else if (!supplierExists.get(supplierId)) {
+  } else if (!await supplierExists.get(supplierId)) {
     errors.push("Select an existing supplier.");
   } else {
     values.supplier_id = supplierId;
@@ -52,7 +52,7 @@ function validate(body, existing) {
   }
 
   if (body.warehouse_id !== undefined && body.warehouse_id !== null && body.warehouse_id !== "") {
-    if (typeof body.warehouse_id !== "string" || !activeWarehouseExists.get(body.warehouse_id)) {
+    if (typeof body.warehouse_id !== "string" || !await activeWarehouseExists.get(body.warehouse_id)) {
       errors.push("Receiving warehouse must be an active warehouse.");
     } else {
       values.warehouse_id = body.warehouse_id;
@@ -76,15 +76,15 @@ function validate(body, existing) {
     } else {
       const seen = new Set();
       const items = [];
-      body.items.forEach((item, index) => {
+      for (const [index, item] of body.items.entries()) {
         if (!item || typeof item !== "object" || Array.isArray(item)) {
           errors.push(`Item ${index + 1} is invalid.`);
-          return;
+          continue;
         }
         const { inventory_item_id: inventoryItemId, quantity, unit_cost: unitCost } = item;
         if (typeof inventoryItemId !== "string" || !inventoryItemId.trim()) {
           errors.push(`Item ${index + 1} must reference an inventory item.`);
-        } else if (!inventoryItemExists.get(inventoryItemId)) {
+        } else if (!await inventoryItemExists.get(inventoryItemId)) {
           errors.push(`Item ${index + 1} references an unknown inventory item.`);
         } else if (seen.has(inventoryItemId)) {
           errors.push("A purchase can contain each inventory item only once.");
@@ -124,7 +124,7 @@ function validate(body, existing) {
         ) {
           items.push({ inventory_item_id: inventoryItemId, quantity, unit_cost: unitCost });
         }
-      });
+      }
       if (items.length === body.items.length) {
         const totalMinor = items.reduce((sum, item) => sum + Math.round(item.unit_cost * 100) * item.quantity, 0);
         if (!Number.isSafeInteger(totalMinor)) errors.push("Purchase total exceeds the supported amount.");
@@ -152,22 +152,22 @@ function respondWithPurchaseError(error, res) {
   throw error;
 }
 
-router.get("/", (req, res) => {
-  res.json(listPurchases());
+router.get("/", async (req, res) => {
+  res.json(await listPurchases());
 });
 
-router.post("/", (req, res) => {
-  const { errors, values } = validate(req.body || {});
+router.post("/", async (req, res) => {
+  const { errors, values } = await validate(req.body || {});
   if (errors.length) return res.status(400).json({ error: "Validation failed.", details: errors });
   try {
-    res.status(201).json(createPurchase({ ...values, status: values.status ?? "Draft" }, { actorEmail: req.user.email }));
+    res.status(201).json(await createPurchase({ ...values, status: values.status ?? "Draft" }, { actorEmail: req.user.email }));
   } catch (error) {
     return respondWithPurchaseError(error, res);
   }
 });
 
-router.get("/:id", (req, res) => {
-  const purchase = getPurchase(req.params.id);
+router.get("/:id", async (req, res) => {
+  const purchase = await getPurchase(req.params.id);
   if (!purchase) return res.status(404).json({ error: "Purchase not found." });
   res.json(purchase);
 });
@@ -179,7 +179,7 @@ router.patch("/:id", handleUpdate);
  * Approval workflow. Body: { action: "submit" | "approve" | "reject", note? }.
  * Submitting needs purchase write access; deciding needs purchase_approve.
  */
-router.patch("/:id/approval", (req, res) => {
+router.patch("/:id/approval", async (req, res) => {
   const { action, note = "" } = req.body || {};
   if (typeof note !== "string" || note.length > 2000) {
     return res.status(400).json({ error: "Note must be text of 2000 characters or fewer." });
@@ -188,13 +188,13 @@ router.patch("/:id/approval", (req, res) => {
     let purchase;
     if (action === "submit") {
       if (!canWrite(req.user.role, "purchases")) return res.status(403).json({ error: "You don't have permission to do that." });
-      purchase = submitPurchaseForApproval(req.params.id, { actorEmail: req.user.email });
+      purchase = await submitPurchaseForApproval(req.params.id, { actorEmail: req.user.email });
       res.locals.auditAction = "SUBMIT_FOR_APPROVAL";
     } else if (action === "approve" || action === "reject") {
       if (!can(req.user.role, "purchase_approve")) {
         return res.status(403).json({ error: "Only Administrators and Accountants can approve purchases." });
       }
-      purchase = decidePurchaseApproval(req.params.id, action === "approve" ? "Approved" : "Rejected", {
+      purchase = await decidePurchaseApproval(req.params.id, action === "approve" ? "Approved" : "Rejected", {
         actorEmail: req.user.email,
         actorRole: req.user.role,
         note,
@@ -210,24 +210,24 @@ router.patch("/:id/approval", (req, res) => {
   }
 });
 
-function handleUpdate(req, res) {
-  const existing = getPurchase(req.params.id);
+async function handleUpdate(req, res) {
+  const existing = await getPurchase(req.params.id);
   if (!existing) return res.status(404).json({ error: "Purchase not found." });
-  const { errors, values } = validate(req.body || {}, existing);
+  const { errors, values } = await validate(req.body || {}, existing);
   if (errors.length) return res.status(400).json({ error: "Validation failed.", details: errors });
   try {
-    res.json(updatePurchase(req.params.id, values, { actorEmail: req.user.email }));
+    res.json(await updatePurchase(req.params.id, values, { actorEmail: req.user.email }));
   } catch (error) {
     return respondWithPurchaseError(error, res);
   }
 }
 
-router.delete("/:id", (req, res) => {
+router.delete("/:id", async (req, res) => {
   if (req.user?.role !== "Administrator") {
     return res.status(403).json({ error: "Only Administrators can delete purchases." });
   }
   try {
-    const purchase = deletePurchase(req.params.id);
+    const purchase = await deletePurchase(req.params.id);
     if (!purchase) return res.status(404).json({ error: "Purchase not found." });
     res.json({ message: "Deleted.", purchase });
   } catch (error) {

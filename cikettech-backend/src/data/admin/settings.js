@@ -1,7 +1,5 @@
 const { db } = require("../../db");
 
-db.prepare(`CREATE TABLE IF NOT EXISTS settings (id TEXT PRIMARY KEY, data TEXT NOT NULL)`).run();
-
 const defaults = {
   name: "Admin User",
   email: "admin@cikettech.com",
@@ -16,10 +14,10 @@ const defaults = {
   },
 };
 
-function getSettings() {
-  const row = db.prepare(`SELECT data FROM settings WHERE id = 'singleton'`).get();
+async function getSettings() {
+  const row = await db.prepare(`SELECT data FROM settings WHERE id = 'singleton'`).get();
   if (!row) {
-    db.prepare(`INSERT INTO settings (id, data) VALUES ('singleton', ?)`).run(JSON.stringify(defaults));
+    await db.prepare(`INSERT INTO settings (id, data) VALUES ('singleton', ?) ON CONFLICT (id) DO NOTHING`).run(JSON.stringify(defaults));
     return { ...defaults };
   }
   const stored = JSON.parse(row.data);
@@ -27,15 +25,15 @@ function getSettings() {
   return { ...defaults, ...stored, socialLinks: { ...defaults.socialLinks, ...stored.socialLinks } };
 }
 
-function updateSettings(patch) {
-  const current = getSettings();
+async function updateSettings(patch) {
+  const current = await getSettings();
   const { role, socialLinks, ...rest } = patch || {}; // role is not user-editable
   const next = {
     ...current,
     ...rest,
     socialLinks: socialLinks ? { ...current.socialLinks, ...socialLinks } : current.socialLinks,
   };
-  db.prepare(`UPDATE settings SET data = ? WHERE id = 'singleton'`).run(JSON.stringify(next));
+  await db.prepare(`UPDATE settings SET data = ? WHERE id = 'singleton'`).run(JSON.stringify(next));
   return next;
 }
 

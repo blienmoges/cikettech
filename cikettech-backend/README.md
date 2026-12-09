@@ -1,7 +1,7 @@
 # CIKETTECH Backend
 
 REST API powering the CIKETTECH marketing site and admin portal — built with
-Node.js, Express, and SQLite.
+Node.js, Express, and PostgreSQL.
 
 ## Requirements
 
@@ -17,22 +17,20 @@ npm run dev            # starts on http://localhost:4000, auto-restarts on file 
 
 Run `npm start` instead of `npm run dev` for a plain, non-watching process (production-style).
 
-> **Windows without Visual Studio build tools:** `better-sqlite3` ships prebuilt
-> binaries inside the package, but its install script still tries to compile
-> with node-gyp and fails. Use `npm install --ignore-scripts` — the bundled
-> `prebuilds/win32-x64.node` is used at runtime.
+Locally you don't need to install PostgreSQL: with `DATABASE_URL` empty, the
+backend runs an embedded PostgreSQL (PGlite) and keeps its data in `pgdata/`.
+Fill it with sample enterprise data with `npm run seed:demo`.
 
 ### Running with Docker
 
 ```bash
 docker build -t cikettech-backend .
-docker run -p 4000:4000 --env-file .env -v cikettech-data:/app/db \
-  -e DB_PATH=/app/db/data.sqlite cikettech-backend
+docker run -p 4000:4000 --env-file .env cikettech-backend   # .env must set DATABASE_URL
 ```
 
 Or, to run both services together, use `docker-compose.yml` in the repo root
 (one level up — see that file for the full setup, including volumes for the
-database, uploads, and backups).
+the embedded database and uploads).
 
 ### Environment variables
 
@@ -41,16 +39,21 @@ database, uploads, and backups).
 | `PORT`             | no       | `4000`                   | Port the server listens on.                                          |
 | `JWT_SECRET`       | **yes**  | —                         | Signs admin session tokens. The server refuses to start without one. Generate one with `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`. |
 | `ALLOWED_ORIGINS`  | no       | `http://localhost:3000`  | Comma-separated list of origins allowed to call this API (CORS).     |
-| `DB_PATH`          | no       | `<repo>/data.sqlite`     | SQLite database file location. Tests set this to `:memory:`.         |
+| `DATABASE_URL`     | in production | —                   | PostgreSQL connection string, e.g. from Neon (`postgresql://user:pass@host/db?sslmode=require`). In production the server refuses to start without it (or an explicit `DB_PATH`). |
+| `DB_PATH`          | no       | `<repo>/pgdata`          | Data directory of the embedded PostgreSQL used when `DATABASE_URL` is empty. Tests set this to `:memory:`. |
+| `DATABASE_POOL_SIZE` | no     | `5`                      | Maximum connections to `DATABASE_URL`.                               |
 | `UPLOADS_DIR`      | no       | `<repo>/uploads`         | Where uploaded files are written/served from.                        |
-| `BACKUP_DIR`       | no       | `<repo>/backups`         | Where daily SQLite backups are written.                              |
 | `GEMINI_API_KEY`   | no       | —                         | Enables the LLM-backed AI assistant (free tier — see `.env.example`). Without it, the assistant falls back to keyword search. |
 | `GEMINI_MODEL`     | no       | `gemini-3.6-flash`       | Gemini model used by the assistant.                                   |
 
 ## Data & storage
 
-- **Database**: SQLite via `better-sqlite3`, stored at `data.sqlite` in the repo
-  root (WAL mode). Every admin-managed resource (products, news, projects,
+- **Database**: PostgreSQL. Production connects to `DATABASE_URL` (a managed
+  Postgres such as Neon) with `pg`; local development and tests use an
+  embedded PostgreSQL (PGlite) in `pgdata/` or in memory. `src/db/index.js`
+  wraps both behind one async API (`db.prepare(sql).get/all/run` with `?` or
+  `@name` parameters, and `db.transaction(fn)`). Write transactions take a
+  global advisory lock, so stock and status checks never race. Every admin-managed resource (products, news, projects,
   awards, images, downloads, customer inquiries, knowledge base, settings,
   users) persists here and survives restarts. Seed data loads once, the first
   time each table is empty — editing content afterward is safe. Versioned
@@ -71,9 +74,10 @@ database, uploads, and backups).
   cloud hosts wipe local disk on every redeploy** — before deploying, swap
   the storage layer in `src/routes/admin/uploads.js` for a real object-storage
   provider (S3, Cloudinary, Backblaze B2, etc.).
-- **Backups**: a daily snapshot of `data.sqlite` is taken automatically
-  (`src/db/backup.js`, started from `server.js`) into `backups/`, keeping the
-  last 14. `uploads/` itself still isn't backed up — copy it separately.
+- **Backups**: handled by the Postgres provider (Neon keeps point-in-time
+  history; on the free plan about a day). For your own copies, run
+  `pg_dump "$DATABASE_URL" > backup.sql` from time to time. `uploads/` isn't
+  backed up — use Cloudinary in production (see `.env.example`).
 
 ## Authentication
 
@@ -115,7 +119,7 @@ password: CikettechAdmin!2024
 ## Enterprise management
 
 All enterprise data lives in migrated relational tables (`src/db/migrations.js`,
-versions 1–13). Money is stored as integer minor units (cents) and returned as
+version 1 is the full PostgreSQL baseline). Money is stored as integer minor units (cents) and returned as
 decimal amounts.
 
 - **Warehouses & stock ledger** — `inventory_stock` holds quantity per
@@ -182,15 +186,16 @@ lower quality answers — so the widget still works with zero configuration.
 npm test
 ```
 
-Runs the Jest + Supertest suite against an in-memory database (`DB_PATH=:memory:`,
-set in `test/setupEnv.js`) — it never touches your real `data.sqlite`.
+Runs the Jest + Supertest suite. Each test file gets its own in-memory
+PostgreSQL (`DB_PATH=:memory:`, set in `test/setupEnv.js`), so it never touches
+your real data.
 
 ## Project structure
 
 ```
 src/
   app.js              Express app: middleware, route mounting
-  db/                 SQLite connection + one-time seeding
+  db/                 PostgreSQL access layer, migrations, seeding
   middleware/auth.js  JWT issuance/verification, requireAuth(ForMutations)
   data/               Business logic + seed data, one file per resource
   routes/             Thin Express routers, one file per resource
@@ -211,7 +216,7 @@ test/                 Jest + Supertest suite
   way they do session cookies.
 - Passwords are hashed with bcrypt; role-based access control (Administrator/
   Editor) on every mutating admin route.
-- Automated daily SQLite backups (`src/db/backup.js`), 14-day rotation.
+- Data lives in managed PostgreSQL over TLS, not on the app server.
 
 ## Deployment (Render)
 
@@ -224,21 +229,19 @@ frontend's `cikettech-website/render.yaml` for the matching frontend setup.
 3. Render should pick up `render.yaml` automatically (Node runtime, free plan).
    If not, set Build Command to `npm install` and Start Command to
    `node server.js` manually.
-4. Set the `ALLOWED_ORIGINS` and `GEMINI_API_KEY` env vars in the dashboard
+4. Create a free PostgreSQL database on [neon.tech](https://neon.tech) and set
+   its connection string as `DATABASE_URL` in the dashboard. On first start
+   the backend creates all tables and the default admin account.
+5. Set the `ALLOWED_ORIGINS` and `GEMINI_API_KEY` env vars in the dashboard
    (marked `sync: false` in `render.yaml`, so Render prompts for them rather
    than storing them in the repo). `ALLOWED_ORIGINS` should be your Vercel
    frontend's URL once you have it.
-5. `JWT_SECRET` is auto-generated by Render (`generateValue: true`).
+6. `JWT_SECRET` is auto-generated by Render (`generateValue: true`).
 
-**Important caveat**: Render's free plan has no persistent disk — the SQLite
-database and any uploaded files reset to their seeded/empty state on every
-redeploy (not on every restart/sleep-wake, only when you push new code or
-manually redeploy). Acceptable for a low-traffic site, but know that any admin
-content edited after the last deploy will be lost the next time you deploy.
-If that becomes a problem, moving to a paid Render disk, or externalizing the
-database (e.g. Turso) and uploads (e.g. Cloudinary) to free hosted services
-that don't depend on the app server's own filesystem, would remove this risk
-entirely — ask if you want that migration done.
+**Data persistence**: Render's free plan has no persistent disk, so the
+database lives in PostgreSQL outside the container — redeploys and sleep/wake
+cycles no longer touch it. Uploaded files are only safe when Cloudinary is
+configured; without it they still reset on every redeploy.
 
 ## Known gaps
 

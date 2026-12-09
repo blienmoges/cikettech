@@ -3,7 +3,7 @@ const { createInquiry } = require("../data/inquiryStore");
 
 const router = express.Router();
 
-router.post("/", (req, res) => {
+router.post("/", async (req, res) => {
   const { name, email, phone, org, product, message } = req.body || {};
   const errors = [];
   if (!name || !String(name).trim()) errors.push("Name is required.");
@@ -12,7 +12,7 @@ router.post("/", (req, res) => {
   if (!product || !String(product).trim()) errors.push("Product is required.");
   if (errors.length) return res.status(400).json({ error: "Validation failed", details: errors });
 
-  const inquiry = createInquiry({
+  const inquiry = await createInquiry({
     name: String(name).trim(),
     org: org ? String(org).trim() : "",
     type: "Sales Inquiry",

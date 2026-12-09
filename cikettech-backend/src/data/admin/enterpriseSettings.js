@@ -34,13 +34,13 @@ const upsertStatement = db.prepare(`
   ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
 `);
 
-function getSettings() {
-  const stored = Object.fromEntries(getAllStatement.all().map((row) => [row.key, JSON.parse(row.value)]));
+async function getSettings() {
+  const stored = Object.fromEntries((await getAllStatement.all()).map((row) => [row.key, JSON.parse(row.value)]));
   return { ...DEFAULTS, ...stored };
 }
 
-function getSetting(key) {
-  return getSettings()[key];
+async function getSetting(key) {
+  return (await getSettings())[key];
 }
 
 function validateSettings(body) {
@@ -115,16 +115,16 @@ function validateSettings(body) {
   return { errors, values };
 }
 
-function updateSettings(values) {
+async function updateSettings(values) {
   const now = new Date().toISOString();
-  db.transaction(() => {
-    for (const [key, value] of Object.entries(values)) upsertStatement.run(key, JSON.stringify(value), now);
+  await db.transaction(async () => {
+    for (const [key, value] of Object.entries(values)) await upsertStatement.run(key, JSON.stringify(value), now);
   })();
-  return getSettings();
+  return await getSettings();
 }
 
 /** Monthly income tax in minor units using the "rate minus deduction" bracket method. */
-function incomeTaxMinor(grossMinor, brackets = getSetting("income_tax_brackets")) {
+function incomeTaxMinor(grossMinor, brackets) {
   const gross = grossMinor / 100;
   const bracket = brackets.find((entry) => entry.up_to === null || gross <= entry.up_to);
   if (!bracket) return 0;
@@ -134,21 +134,22 @@ function incomeTaxMinor(grossMinor, brackets = getSetting("income_tax_brackets")
 
 const nextSequenceStatement = db.prepare(`
   INSERT INTO document_sequences (name, value) VALUES (?, 1)
-  ON CONFLICT(name) DO UPDATE SET value = value + 1
+  ON CONFLICT(name) DO UPDATE SET value = document_sequences.value + 1
   RETURNING value
 `);
 
 /** Next number in a named sequence, e.g. nextSequence("invoice-2026") → 1, 2, 3 … */
-function nextSequence(name) {
-  return nextSequenceStatement.get(name).value;
+async function nextSequence(name) {
+  return (await nextSequenceStatement.get(name)).value;
 }
 
+// Mutations run atomically (see db.atomic).
 module.exports = {
   DEFAULTS,
   getSettings,
   getSetting,
   validateSettings,
-  updateSettings,
+  updateSettings: db.atomic(updateSettings),
   incomeTaxMinor,
   nextSequence,
 };

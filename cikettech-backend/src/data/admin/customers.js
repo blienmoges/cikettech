@@ -16,15 +16,15 @@ const updateStatement = db.prepare(`
 `);
 const deleteStatement = db.prepare("DELETE FROM customers WHERE id = ?");
 
-function listCustomers() {
-  return listStatement.all();
+async function listCustomers() {
+  return await listStatement.all();
 }
 
-function getCustomer(id) {
-  return getStatement.get(id) || null;
+async function getCustomer(id) {
+  return await getStatement.get(id) || null;
 }
 
-function createCustomer(fields) {
+async function createCustomer(fields) {
   const now = new Date().toISOString();
   const customer = {
     id: randomUUID(),
@@ -32,23 +32,31 @@ function createCustomer(fields) {
     created_at: now,
     updated_at: now,
   };
-  insertStatement.run(customer);
+  await insertStatement.run(customer);
   return customer;
 }
 
-function updateCustomer(id, fields) {
-  const existing = getCustomer(id);
+async function updateCustomer(id, fields) {
+  const existing = await getCustomer(id);
   if (!existing) return null;
   const customer = { ...existing, ...fields, updated_at: new Date().toISOString() };
-  updateStatement.run(customer);
+  await updateStatement.run(customer);
   return customer;
 }
 
-function deleteCustomer(id) {
-  const existing = getCustomer(id);
+async function deleteCustomer(id) {
+  const existing = await getCustomer(id);
   if (!existing) return null;
-  deleteStatement.run(id);
+  await deleteStatement.run(id);
   return existing;
 }
 
-module.exports = { CUSTOMER_TYPES, listCustomers, getCustomer, createCustomer, updateCustomer, deleteCustomer };
+// Mutations run atomically (see db.atomic).
+module.exports = {
+  CUSTOMER_TYPES,
+  listCustomers,
+  getCustomer,
+  createCustomer: db.atomic(createCustomer),
+  updateCustomer: db.atomic(updateCustomer),
+  deleteCustomer: db.atomic(deleteCustomer),
+};

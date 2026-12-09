@@ -20,7 +20,7 @@ const router = express.Router();
 const supplierExists = db.prepare("SELECT 1 FROM suppliers WHERE id = ?");
 const activeWarehouseExists = db.prepare("SELECT 1 FROM warehouses WHERE id = ? AND is_active = 1");
 
-function validate(body, existing) {
+async function validate(body, existing) {
   const errors = [];
   const values = {};
   for (const field of ["item_name", "sku"]) {
@@ -54,7 +54,7 @@ function validate(body, existing) {
   const supplierId = body.preferred_supplier_id === undefined
     ? existing?.preferred_supplier_id ?? null
     : body.preferred_supplier_id || null;
-  if (supplierId !== null && (typeof supplierId !== "string" || !supplierExists.get(supplierId))) {
+  if (supplierId !== null && (typeof supplierId !== "string" || !await supplierExists.get(supplierId))) {
     errors.push("Preferred supplier must be an existing supplier.");
   } else {
     values.preferred_supplier_id = supplierId;
@@ -69,7 +69,7 @@ function validate(body, existing) {
 }
 
 function isDuplicateSku(error) {
-  return error.code === "SQLITE_CONSTRAINT_UNIQUE" && error.message.includes("inventory_items.sku");
+  return error.code === "DB_UNIQUE" && error.constraint === "inventory_items_sku_key";
 }
 
 function respondWithStockError(error, res) {
@@ -83,12 +83,12 @@ function respondWithStockError(error, res) {
   throw error;
 }
 
-router.get("/", (req, res) => {
-  res.json(listInventory());
+router.get("/", async (req, res) => {
+  res.json(await listInventory());
 });
 
-router.get("/alerts", (req, res) => {
-  res.json(listStockAlerts());
+router.get("/alerts", async (req, res) => {
+  res.json(await listStockAlerts());
 });
 
 /**
@@ -97,16 +97,16 @@ router.get("/alerts", (req, res) => {
  * Without `items`, every alert with a preferred supplier and a positive
  * suggested quantity is included.
  */
-router.post("/reorder", (req, res) => {
+router.post("/reorder", async (req, res) => {
   if (!canWrite(req.user.role, "purchases")) {
     return res.status(403).json({ error: "You don't have permission to create purchase orders." });
   }
   const body = req.body || {};
   const warehouseId = body.warehouse_id || null;
-  if (warehouseId && !activeWarehouseExists.get(warehouseId)) {
+  if (warehouseId && !await activeWarehouseExists.get(warehouseId)) {
     return res.status(400).json({ error: "Select an active warehouse to receive the stock." });
   }
-  const alerts = new Map(listStockAlerts().map((item) => [item.id, item]));
+  const alerts = new Map((await listStockAlerts()).map((item) => [item.id, item]));
   let requested;
   if (body.items === undefined) {
     requested = [...alerts.values()]
@@ -123,7 +123,7 @@ router.post("/reorder", (req, res) => {
   const skipped = [];
   const seen = new Set();
   for (const [index, entry] of requested.entries()) {
-    const item = entry && getInventoryItem(entry.inventory_item_id);
+    const item = entry && await getInventoryItem(entry.inventory_item_id);
     if (!item) {
       errors.push(`Item ${index + 1} is not a known inventory item.`);
       continue;
@@ -138,7 +138,7 @@ router.post("/reorder", (req, res) => {
       continue;
     }
     const supplierId = entry.supplier_id || item.preferred_supplier_id;
-    if (!supplierId || !supplierExists.get(supplierId)) {
+    if (!supplierId || !await supplierExists.get(supplierId)) {
       skipped.push({ inventory_item_id: item.id, item_name: item.item_name, reason: "No supplier selected." });
       continue;
     }
@@ -150,44 +150,51 @@ router.post("/reorder", (req, res) => {
     return res.status(400).json({ error: "Nothing to reorder: choose items with a supplier and a quantity.", skipped });
   }
 
-  const purchases = db.transaction(() => [...bySupplier.entries()].map(([supplierId, items]) => createPurchase({
-    supplier_id: supplierId,
-    purchase_date: today(),
-    status: "Draft",
-    notes: "Created from low-stock alerts.",
-    warehouse_id: warehouseId,
-    items,
-  }, { actorEmail: req.user.email })))();
+  // One draft purchase per supplier; all of them or none.
+  const purchases = await db.transaction(async () => {
+    const created = [];
+    for (const [supplierId, items] of bySupplier.entries()) {
+      created.push(await createPurchase({
+        supplier_id: supplierId,
+        purchase_date: today(),
+        status: "Draft",
+        notes: "Created from low-stock alerts.",
+        warehouse_id: warehouseId,
+        items,
+      }, { actorEmail: req.user.email }));
+    }
+    return created;
+  })();
   res.locals.auditAction = "REORDER";
   res.locals.auditEntityId = purchases.map((purchase) => purchase.id).join(",");
   res.status(201).json({ purchases, skipped });
 });
 
-router.post("/", (req, res) => {
-  const { errors, values } = validate(req.body || {});
+router.post("/", async (req, res) => {
+  const { errors, values } = await validate(req.body || {});
   const warehouseId = req.body?.warehouse_id || null;
-  if (warehouseId && !activeWarehouseExists.get(warehouseId)) errors.push("Opening stock warehouse must be an active warehouse.");
+  if (warehouseId && !await activeWarehouseExists.get(warehouseId)) errors.push("Opening stock warehouse must be an active warehouse.");
   if (errors.length) return res.status(400).json({ error: "Validation failed.", details: errors });
   try {
-    res.status(201).json(createInventoryItem(values, { actorEmail: req.user.email, warehouseId }));
+    res.status(201).json(await createInventoryItem(values, { actorEmail: req.user.email, warehouseId }));
   } catch (error) {
     return respondWithStockError(error, res);
   }
 });
 
-router.get("/:id", (req, res) => {
-  const item = getInventoryItemDetails(req.params.id);
+router.get("/:id", async (req, res) => {
+  const item = await getInventoryItemDetails(req.params.id);
   if (!item) return res.status(404).json({ error: "Inventory item not found." });
   res.json(item);
 });
 
-function handleUpdate(req, res) {
-  const existing = getInventoryItem(req.params.id);
+async function handleUpdate(req, res) {
+  const existing = await getInventoryItem(req.params.id);
   if (!existing) return res.status(404).json({ error: "Inventory item not found." });
-  const { errors, values } = validate(req.body || {}, existing);
+  const { errors, values } = await validate(req.body || {}, existing);
   if (errors.length) return res.status(400).json({ error: "Validation failed.", details: errors });
   try {
-    res.json(updateInventoryItem(req.params.id, values, { actorEmail: req.user.email }));
+    res.json(await updateInventoryItem(req.params.id, values, { actorEmail: req.user.email }));
   } catch (error) {
     return respondWithStockError(error, res);
   }
@@ -196,31 +203,31 @@ function handleUpdate(req, res) {
 router.put("/:id", handleUpdate);
 router.patch("/:id", handleUpdate);
 
-router.post("/:id/adjustments", (req, res) => {
-  const existing = getInventoryItem(req.params.id);
+router.post("/:id/adjustments", async (req, res) => {
+  const existing = await getInventoryItem(req.params.id);
   if (!existing) return res.status(404).json({ error: "Inventory item not found." });
   const { warehouse_id: warehouseId, quantity_change: change, note } = req.body || {};
   const errors = [];
-  if (typeof warehouseId !== "string" || !activeWarehouseExists.get(warehouseId)) errors.push("Select an active warehouse.");
+  if (typeof warehouseId !== "string" || !await activeWarehouseExists.get(warehouseId)) errors.push("Select an active warehouse.");
   if (!Number.isSafeInteger(change) || change === 0) errors.push("Quantity change must be a non-zero whole number (negative to remove stock).");
   if (typeof note !== "string" || !note.trim()) errors.push("A reason is required for stock adjustments.");
   else if (note.length > 1000) errors.push("Reason must be 1000 characters or fewer.");
   if (errors.length) return res.status(400).json({ error: "Validation failed.", details: errors });
   try {
     res.locals.auditAction = "STOCK_ADJUSTMENT";
-    res.json(adjustStock(req.params.id, { warehouseId, change, note: note.trim() }, { actorEmail: req.user.email }));
+    res.json(await adjustStock(req.params.id, { warehouseId, change, note: note.trim() }, { actorEmail: req.user.email }));
   } catch (error) {
     return respondWithStockError(error, res);
   }
 });
 
-router.delete("/:id", (req, res) => {
+router.delete("/:id", async (req, res) => {
   if (req.user?.role !== "Administrator") {
     return res.status(403).json({ error: "Only Administrators can delete inventory items." });
   }
   let item;
   try {
-    item = deleteInventoryItem(req.params.id);
+    item = await deleteInventoryItem(req.params.id);
   } catch (error) {
     if (isForeignKeyError(error)) {
       return res.status(409).json({ error: "Inventory items used by purchase or sales records cannot be deleted." });

@@ -12,30 +12,30 @@ const { isValidDate, isValidMonth, isValidTime, today } = require("../../utils/v
 const router = express.Router();
 const employeeExists = db.prepare("SELECT 1 FROM employees WHERE id = ?");
 
-router.get("/", (req, res) => {
+router.get("/", async (req, res) => {
   const date = req.query.date || today();
   if (!isValidDate(date)) return res.status(400).json({ error: "Date must be a valid date in YYYY-MM-DD format." });
-  res.json({ date, statuses: ATTENDANCE_STATUSES, register: getRegister(date) });
+  res.json({ date, statuses: ATTENDANCE_STATUSES, register: await getRegister(date) });
 });
 
-router.get("/records", (req, res) => {
+router.get("/records", async (req, res) => {
   const fromDate = req.query.from || null;
   const toDate = req.query.to || null;
   if ((fromDate && !isValidDate(fromDate)) || (toDate && !isValidDate(toDate))) {
     return res.status(400).json({ error: "Dates must be valid dates in YYYY-MM-DD format." });
   }
   const employeeId = typeof req.query.employee_id === "string" ? req.query.employee_id : null;
-  res.json(listRecords({ employeeId, fromDate, toDate }));
+  res.json(await listRecords({ employeeId, fromDate, toDate }));
 });
 
-router.get("/summary", (req, res) => {
+router.get("/summary", async (req, res) => {
   const month = req.query.month || today().slice(0, 7);
   if (!isValidMonth(month)) return res.status(400).json({ error: "Month must be in YYYY-MM format." });
-  res.json(getMonthlySummary(month));
+  res.json(await getMonthlySummary(month));
 });
 
 /** Save a day's register. Body: { date, records: [{ employee_id, status|null, check_in?, check_out?, notes? }] }. */
-router.put("/bulk", (req, res) => {
+router.put("/bulk", async (req, res) => {
   const { date, records } = req.body || {};
   const errors = [];
   if (!isValidDate(date)) errors.push("Date must be a valid date in YYYY-MM-DD format.");
@@ -44,11 +44,11 @@ router.put("/bulk", (req, res) => {
     errors.push("Provide between 1 and 1000 attendance records.");
   } else {
     const seen = new Set();
-    records.forEach((record, index) => {
+    for (const [index, record] of records.entries()) {
       const label = `Row ${index + 1}`;
-      if (!record || typeof record.employee_id !== "string" || !employeeExists.get(record.employee_id)) {
+      if (!record || typeof record.employee_id !== "string" || !await employeeExists.get(record.employee_id)) {
         errors.push(`${label} must reference an existing employee.`);
-        return;
+        continue;
       }
       if (seen.has(record.employee_id)) errors.push(`${label} repeats an employee.`);
       seen.add(record.employee_id);
@@ -64,12 +64,12 @@ router.put("/bulk", (req, res) => {
       if (record.notes !== undefined && (typeof record.notes !== "string" || record.notes.length > 500)) {
         errors.push(`${label} notes must be text of 500 characters or fewer.`);
       }
-    });
+    }
   }
   if (errors.length) return res.status(400).json({ error: "Validation failed.", details: errors });
   res.locals.auditAction = "ATTENDANCE_SAVE";
   res.locals.auditEntityId = date;
-  res.json({ date, statuses: ATTENDANCE_STATUSES, register: saveRegister(date, records, { actorEmail: req.user.email }) });
+  res.json({ date, statuses: ATTENDANCE_STATUSES, register: await saveRegister(date, records, { actorEmail: req.user.email }) });
 });
 
 module.exports = router;

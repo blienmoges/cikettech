@@ -67,12 +67,9 @@ function tokenize(text) {
     .filter((w) => w.length > 2 && !STOP_WORDS.has(w));
 }
 
-function publishedKnowledge() {
-  return db
-    .prepare(`SELECT data FROM knowledgeBase ORDER BY seq ASC`)
-    .all()
-    .map((row) => JSON.parse(row.data))
-    .filter((entry) => entry.status === "Published");
+async function publishedKnowledge() {
+  const rows = await db.prepare(`SELECT data FROM "knowledgeBase" ORDER BY seq ASC`).all();
+  return rows.map((row) => JSON.parse(row.data)).filter((entry) => entry.status === "Published");
 }
 
 /** Scores a knowledge base entry against the user's message by counting how many
@@ -106,11 +103,11 @@ function getWelcome(lang = "en") {
 
 /** Keyword-search reply — used as the resilient fallback when the LLM is
  * unconfigured or unavailable, so the widget never goes fully silent. */
-function getFallbackReply(text, lang = "en") {
+async function getFallbackReply(text, lang = "en") {
   const language = langOf(lang);
   const queryTokens = tokenize(text);
 
-  const entries = publishedKnowledge();
+  const entries = await publishedKnowledge();
   let best = null;
   let bestScore = 0;
   for (const entry of entries) {
@@ -136,8 +133,8 @@ function getFallbackReply(text, lang = "en") {
  * published knowledge base (admin-editable, no code changes) plus a compact
  * product catalog summary. Keeping this as plain text keeps the "admin can
  * update the knowledge base without touching code" requirement true end to end. */
-function buildSystemPrompt(lang = "en") {
-  const entries = publishedKnowledge();
+async function buildSystemPrompt(lang = "en") {
+  const entries = await publishedKnowledge();
   const knowledgeBlock = entries.length
     ? entries
         .map((e) => {
@@ -180,7 +177,7 @@ ${knowledgeBlock}`;
 }
 
 let genAI = null;
-function getModel(lang = "en") {
+async function getModel(lang = "en") {
   if (!process.env.GEMINI_API_KEY) return null;
   if (!genAI) {
     const { GoogleGenerativeAI } = require("@google/generative-ai");
@@ -190,15 +187,15 @@ function getModel(lang = "en") {
   // base edit is reflected immediately, matching the admin-editable requirement.
   return genAI.getGenerativeModel({
     model: process.env.GEMINI_MODEL || "gemini-3.6-flash",
-    systemInstruction: buildSystemPrompt(lang),
+    systemInstruction: await buildSystemPrompt(lang),
   });
 }
 
 /** `history` is the prior turns as [{ from: "user"|"bot", text }], oldest first,
  * NOT including the latest message (passed separately as `text`). */
 async function getReply(text, history = [], lang = "en") {
-  const model = getModel(lang);
-  if (!model) return getFallbackReply(text, lang);
+  const model = await getModel(lang);
+  if (!model) return await getFallbackReply(text, lang);
 
   // Gemini requires history to start with a "user" turn — the welcome message
   // (the widget's first "bot" bubble) isn't a real reply to anything, so drop
@@ -222,10 +219,10 @@ async function getReply(text, history = [], lang = "en") {
       generationConfig: { maxOutputTokens: 2048 },
     });
     const reply = result.response.text().trim();
-    return reply || getFallbackReply(text, lang);
+    return reply || (await getFallbackReply(text, lang));
   } catch (err) {
     console.error("Assistant LLM call failed, falling back to keyword search:", err.message);
-    return getFallbackReply(text, lang);
+    return await getFallbackReply(text, lang);
   }
 }
 

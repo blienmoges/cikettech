@@ -1,7 +1,7 @@
 const { randomUUID } = require("crypto");
 const { db } = require("../../db");
 
-const listStatement = db.prepare("SELECT * FROM suppliers ORDER BY supplier_name COLLATE NOCASE");
+const listStatement = db.prepare("SELECT * FROM suppliers ORDER BY lower(supplier_name)");
 const getStatement = db.prepare("SELECT * FROM suppliers WHERE id = ?");
 const insertStatement = db.prepare(`
   INSERT INTO suppliers
@@ -22,15 +22,15 @@ function decodeSupplier(row) {
   return { ...row, products_supplied: JSON.parse(row.products_supplied) };
 }
 
-function listSuppliers() {
-  return listStatement.all().map(decodeSupplier);
+async function listSuppliers() {
+  return (await listStatement.all()).map(decodeSupplier);
 }
 
-function getSupplier(id) {
-  return decodeSupplier(getStatement.get(id));
+async function getSupplier(id) {
+  return decodeSupplier(await getStatement.get(id));
 }
 
-function createSupplier(fields) {
+async function createSupplier(fields) {
   const now = new Date().toISOString();
   const supplier = {
     id: randomUUID(),
@@ -39,12 +39,12 @@ function createSupplier(fields) {
     created_at: now,
     updated_at: now,
   };
-  insertStatement.run(supplier);
+  await insertStatement.run(supplier);
   return decodeSupplier(supplier);
 }
 
-function updateSupplier(id, fields) {
-  const existing = getStatement.get(id);
+async function updateSupplier(id, fields) {
+  const existing = await getStatement.get(id);
   if (!existing) return null;
   const supplier = {
     ...existing,
@@ -52,15 +52,22 @@ function updateSupplier(id, fields) {
     products_supplied: JSON.stringify(fields.products_supplied),
     updated_at: new Date().toISOString(),
   };
-  updateStatement.run(supplier);
+  await updateStatement.run(supplier);
   return decodeSupplier(supplier);
 }
 
-function deleteSupplier(id) {
-  const supplier = getSupplier(id);
+async function deleteSupplier(id) {
+  const supplier = await getSupplier(id);
   if (!supplier) return null;
-  deleteStatement.run(id);
+  await deleteStatement.run(id);
   return supplier;
 }
 
-module.exports = { listSuppliers, getSupplier, createSupplier, updateSupplier, deleteSupplier };
+// Mutations run atomically (see db.atomic).
+module.exports = {
+  listSuppliers,
+  getSupplier,
+  createSupplier: db.atomic(createSupplier),
+  updateSupplier: db.atomic(updateSupplier),
+  deleteSupplier: db.atomic(deleteSupplier),
+};

@@ -45,14 +45,14 @@ const stockByItemStatement = db.prepare(`
   FROM warehouses w
   LEFT JOIN inventory_stock s ON s.warehouse_id = w.id AND s.inventory_item_id = ?
   WHERE w.is_active = 1 OR COALESCE(s.quantity, 0) > 0
-  ORDER BY w.is_default DESC, w.name COLLATE NOCASE
+  ORDER BY w.is_default DESC, lower(w.name)
 `);
 const stockByWarehouseStatement = db.prepare(`
   SELECT i.id AS inventory_item_id, i.item_name, i.sku, i.item_type, i.minimum_quantity, s.quantity
   FROM inventory_stock s
   JOIN inventory_items i ON i.id = s.inventory_item_id
   WHERE s.warehouse_id = ? AND s.quantity > 0
-  ORDER BY i.item_name COLLATE NOCASE
+  ORDER BY lower(i.item_name)
 `);
 const movementsStatement = db.prepare(`
   SELECT m.*, w.name AS warehouse_name, i.item_name, i.sku
@@ -61,7 +61,7 @@ const movementsStatement = db.prepare(`
   JOIN inventory_items i ON i.id = m.inventory_item_id
   WHERE (@item IS NULL OR m.inventory_item_id = @item)
     AND (@warehouse IS NULL OR m.warehouse_id = @warehouse)
-  ORDER BY m.created_at DESC, m.rowid DESC
+  ORDER BY m.created_at DESC, m.seq DESC
   LIMIT @limit
 `);
 
@@ -71,13 +71,13 @@ function stockError(message, code = "STOCK_INSUFFICIENT") {
   return error;
 }
 
-function getDefaultWarehouse() {
-  return defaultWarehouseStatement.get() || null;
+async function getDefaultWarehouse() {
+  return await defaultWarehouseStatement.get() || null;
 }
 
-function resolveWarehouseId(warehouseId) {
+async function resolveWarehouseId(warehouseId) {
   if (warehouseId) return warehouseId;
-  const warehouse = getDefaultWarehouse();
+  const warehouse = await getDefaultWarehouse();
   if (!warehouse) throw stockError("No default warehouse is configured.", "STOCK_NO_WAREHOUSE");
   return warehouse.id;
 }
@@ -86,7 +86,7 @@ function resolveWarehouseId(warehouseId) {
  * Apply a signed quantity change. Must be called inside a db.transaction so a
  * failure part-way through a multi-line document rolls everything back.
  */
-function applyStockChange({
+async function applyStockChange({
   inventoryItemId,
   warehouseId,
   change,
@@ -98,13 +98,13 @@ function applyStockChange({
   now = new Date().toISOString(),
 }) {
   if (!Number.isSafeInteger(change) || change === 0) throw stockError("Stock change must be a non-zero whole number.", "STOCK_INVALID");
-  const resolvedWarehouseId = resolveWarehouseId(warehouseId);
-  const warehouse = warehouseStatement.get(resolvedWarehouseId);
+  const resolvedWarehouseId = await resolveWarehouseId(warehouseId);
+  const warehouse = await warehouseStatement.get(resolvedWarehouseId);
   if (!warehouse) throw stockError("Warehouse not found.", "STOCK_NO_WAREHOUSE");
-  const item = itemStatement.get(inventoryItemId);
+  const item = await itemStatement.get(inventoryItemId);
   if (!item) throw stockError("An inventory item no longer exists.", "INVENTORY_ITEM_MISSING");
 
-  const current = stockRowStatement.get(inventoryItemId, resolvedWarehouseId)?.quantity ?? 0;
+  const current = (await stockRowStatement.get(inventoryItemId, resolvedWarehouseId))?.quantity ?? 0;
   const next = current + change;
   if (next < 0) {
     throw stockError(
@@ -115,9 +115,9 @@ function applyStockChange({
     throw stockError("This change would exceed the supported inventory quantity.", "INVENTORY_QUANTITY_OVERFLOW");
   }
 
-  upsertStockStatement.run({ item: inventoryItemId, warehouse: resolvedWarehouseId, quantity: next, now });
-  updateItemTotalStatement.run(change, now, inventoryItemId);
-  insertMovementStatement.run({
+  await upsertStockStatement.run({ item: inventoryItemId, warehouse: resolvedWarehouseId, quantity: next, now });
+  await updateItemTotalStatement.run(change, now, inventoryItemId);
+  await insertMovementStatement.run({
     id: randomUUID(),
     inventory_item_id: inventoryItemId,
     warehouse_id: resolvedWarehouseId,
@@ -132,20 +132,20 @@ function applyStockChange({
   return next;
 }
 
-function getItemStock(inventoryItemId) {
-  return stockByItemStatement.all(inventoryItemId).map((row) => ({
+async function getItemStock(inventoryItemId) {
+  return (await stockByItemStatement.all(inventoryItemId)).map((row) => ({
     ...row,
     is_default: Boolean(row.is_default),
     is_active: Boolean(row.is_active),
   }));
 }
 
-function getWarehouseStock(warehouseId) {
-  return stockByWarehouseStatement.all(warehouseId);
+async function getWarehouseStock(warehouseId) {
+  return await stockByWarehouseStatement.all(warehouseId);
 }
 
-function listMovements({ inventoryItemId = null, warehouseId = null, limit = 100 } = {}) {
-  return movementsStatement.all({ item: inventoryItemId, warehouse: warehouseId, limit });
+async function listMovements({ inventoryItemId = null, warehouseId = null, limit = 100 } = {}) {
+  return await movementsStatement.all({ item: inventoryItemId, warehouse: warehouseId, limit });
 }
 
 module.exports = {

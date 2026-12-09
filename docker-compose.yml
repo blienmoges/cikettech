@@ -10,14 +10,13 @@ services:
     env_file:
       - ./cikettech-backend/.env
     environment:
-      # Named volumes must be mounted on directories, not files — point the
-      # database at a file inside the mounted db/ directory instead of the
-      # default ./data.sqlite path.
-      - DB_PATH=/app/db/data.sqlite
+      # Self-hosted: the embedded PostgreSQL (PGlite) keeps its data in the
+      # mounted volume. To use a managed Postgres instead, set DATABASE_URL in
+      # cikettech-backend/.env (it takes precedence) and drop DB_PATH.
+      - DB_PATH=/app/db/pgdata
     volumes:
       - backend_db:/app/db
       - backend_uploads:/app/uploads
-      - backend_backups:/app/backups
     restart: unless-stopped
 
   frontend:
@@ -34,4 +33,3 @@ services:
 volumes:
   backend_db:
   backend_uploads:
-  backend_backups:

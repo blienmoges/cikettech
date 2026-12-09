@@ -132,4 +132,20 @@ describe("admin sales", () => {
     expect(confirmed.status).toBe(200);
     expect((await auth(request(app).delete(`/api/admin/sales/${created.body.id}`))).status).toBe(409);
   });
+
+  test("concurrent confirmations cannot sell the same last units twice", async () => {
+    const token = await login();
+    const auth = (call) => call.set("Authorization", `Bearer ${token}`);
+    const { customer, inventory } = await createFixtures(token, 3);
+    const drafts = await Promise.all([1, 2, 3].map(() => auth(request(app).post("/api/admin/sales"))
+      .send(saleBody(customer.id, inventory.id))));
+    drafts.forEach((draft) => expect(draft.status).toBe(201));
+
+    // Three requests race for the same 3 units; each wants all 3.
+    const results = await Promise.all(drafts.map((draft) => auth(request(app).patch(`/api/admin/sales/${draft.body.id}/status`))
+      .send({ status: "Confirmed" })));
+    const statuses = results.map((result) => result.status).sort();
+    expect(statuses).toEqual([200, 409, 409]);
+    expect((await auth(request(app).get(`/api/admin/inventory/${inventory.id}`))).body.quantity).toBe(0);
+  });
 });

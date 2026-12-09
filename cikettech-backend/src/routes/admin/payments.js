@@ -4,18 +4,18 @@ const { isValidDate } = require("../../utils/validation");
 
 const router = express.Router();
 
-router.get("/", (req, res) => {
+router.get("/", async (req, res) => {
   const fromDate = isValidDate(req.query.from) ? req.query.from : null;
   const toDate = isValidDate(req.query.to) ? req.query.to : null;
-  res.json(listPayments({ fromDate, toDate }));
+  res.json(await listPayments({ fromDate, toDate }));
 });
 
-router.delete("/:id", (req, res) => {
+router.delete("/:id", async (req, res) => {
   if (req.user?.role !== "Administrator") {
     return res.status(403).json({ error: "Only Administrators can delete payments." });
   }
   try {
-    const result = deletePayment(req.params.id);
+    const result = await deletePayment(req.params.id);
     if (!result) return res.status(404).json({ error: "Payment not found." });
     res.json({ message: "Deleted.", ...result });
   } catch (error) {

@@ -23,13 +23,13 @@ function isValidDate(value) {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
-function validate(body, existing) {
+async function validate(body, existing) {
   const errors = [];
   const values = {};
   const customerId = body.customer_id === undefined && existing ? existing.customer_id : body.customer_id;
   if (typeof customerId !== "string" || !customerId.trim()) {
     errors.push("Customer is required.");
-  } else if (!customerExists.get(customerId)) {
+  } else if (!await customerExists.get(customerId)) {
     errors.push("Select an existing customer.");
   } else {
     values.customer_id = customerId;
@@ -43,7 +43,7 @@ function validate(body, existing) {
   }
 
   if (body.warehouse_id !== undefined && body.warehouse_id !== null && body.warehouse_id !== "") {
-    if (typeof body.warehouse_id !== "string" || !activeWarehouseExists.get(body.warehouse_id)) {
+    if (typeof body.warehouse_id !== "string" || !await activeWarehouseExists.get(body.warehouse_id)) {
       errors.push("Fulfilment warehouse must be an active warehouse.");
     } else {
       values.warehouse_id = body.warehouse_id;
@@ -67,15 +67,15 @@ function validate(body, existing) {
     } else {
       const seen = new Set();
       const items = [];
-      body.items.forEach((item, index) => {
+      for (const [index, item] of body.items.entries()) {
         if (!item || typeof item !== "object" || Array.isArray(item)) {
           errors.push(`Item ${index + 1} is invalid.`);
-          return;
+          continue;
         }
         const { inventory_item_id: inventoryItemId, quantity, unit_price: unitPrice } = item;
         if (typeof inventoryItemId !== "string" || !inventoryItemId.trim()) {
           errors.push(`Item ${index + 1} must reference an inventory item.`);
-        } else if (!inventoryItemExists.get(inventoryItemId)) {
+        } else if (!await inventoryItemExists.get(inventoryItemId)) {
           errors.push(`Item ${index + 1} references an unknown inventory item.`);
         } else if (seen.has(inventoryItemId)) {
           errors.push("A sale can contain each inventory item only once.");
@@ -115,7 +115,7 @@ function validate(body, existing) {
         ) {
           items.push({ inventory_item_id: inventoryItemId, quantity, unit_price: unitPrice });
         }
-      });
+      }
       if (items.length === body.items.length) {
         const totalMinor = items.reduce((sum, item) => sum + Math.round(item.unit_price * 100) * item.quantity, 0);
         if (!Number.isSafeInteger(totalMinor)) errors.push("Sale total exceeds the supported amount.");
@@ -145,32 +145,32 @@ function respondWithSaleError(error, res) {
   throw error;
 }
 
-router.get("/", (req, res) => {
-  res.json(listSales());
+router.get("/", async (req, res) => {
+  res.json(await listSales());
 });
 
-router.post("/", (req, res) => {
-  const { errors, values } = validate(req.body || {});
+router.post("/", async (req, res) => {
+  const { errors, values } = await validate(req.body || {});
   if (errors.length) return res.status(400).json({ error: "Validation failed.", details: errors });
   try {
-    res.status(201).json(createSale(values));
+    res.status(201).json(await createSale(values));
   } catch (error) {
     return respondWithSaleError(error, res);
   }
 });
 
-router.get("/:id", (req, res) => {
-  const sale = getSale(req.params.id);
+router.get("/:id", async (req, res) => {
+  const sale = await getSale(req.params.id);
   if (!sale) return res.status(404).json({ error: "Sale not found." });
   res.json(sale);
 });
 
-router.patch("/:id/status", (req, res) => {
+router.patch("/:id/status", async (req, res) => {
   if (!SALE_STATUSES.includes(req.body?.status)) {
     return res.status(400).json({ error: `Status must be one of: ${SALE_STATUSES.join(", ")}.` });
   }
   try {
-    const sale = changeSaleStatus(req.params.id, req.body.status, { actorEmail: req.user.email });
+    const sale = await changeSaleStatus(req.params.id, req.body.status, { actorEmail: req.user.email });
     if (!sale) return res.status(404).json({ error: "Sale not found." });
     res.json(sale);
   } catch (error) {
@@ -178,13 +178,13 @@ router.patch("/:id/status", (req, res) => {
   }
 });
 
-function handleUpdate(req, res) {
-  const existing = getSale(req.params.id);
+async function handleUpdate(req, res) {
+  const existing = await getSale(req.params.id);
   if (!existing) return res.status(404).json({ error: "Sale not found." });
-  const { errors, values } = validate(req.body || {}, existing);
+  const { errors, values } = await validate(req.body || {}, existing);
   if (errors.length) return res.status(400).json({ error: "Validation failed.", details: errors });
   try {
-    res.json(updateSale(req.params.id, values));
+    res.json(await updateSale(req.params.id, values));
   } catch (error) {
     return respondWithSaleError(error, res);
   }
@@ -192,12 +192,12 @@ function handleUpdate(req, res) {
 
 router.put("/:id", handleUpdate);
 
-router.delete("/:id", (req, res) => {
+router.delete("/:id", async (req, res) => {
   if (req.user?.role !== "Administrator") {
     return res.status(403).json({ error: "Only Administrators can delete sales." });
   }
   try {
-    const sale = deleteSale(req.params.id);
+    const sale = await deleteSale(req.params.id);
     if (!sale) return res.status(404).json({ error: "Sale not found." });
     res.json({ message: "Deleted.", sale });
   } catch (error) {

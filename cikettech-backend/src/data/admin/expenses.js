@@ -52,58 +52,59 @@ function decode(row) {
   return { ...rest, amount: amountMinor / 100 };
 }
 
-function listExpenses({ fromDate = null, toDate = null, category = null } = {}) {
-  return listStatement.all({ from_date: fromDate, to_date: toDate, category }).map(decode);
+async function listExpenses({ fromDate = null, toDate = null, category = null } = {}) {
+  return (await listStatement.all({ from_date: fromDate, to_date: toDate, category })).map(decode);
 }
 
-function getExpense(id) {
-  return decode(getStatement.get(id));
+async function getExpense(id) {
+  return decode(await getStatement.get(id));
 }
 
-function createExpense(fields, { actorEmail = "" } = {}) {
+async function createExpense(fields, { actorEmail = "" } = {}) {
   const now = new Date().toISOString();
   const id = randomUUID();
-  insertStatement.run({ id, ...fields, recorded_by: actorEmail, created_at: now, updated_at: now });
-  return getExpense(id);
+  await insertStatement.run({ id, ...fields, recorded_by: actorEmail, created_at: now, updated_at: now });
+  return await getExpense(id);
 }
 
-function updateExpense(id, fields) {
-  const existing = getStatement.get(id);
+async function updateExpense(id, fields) {
+  const existing = await getStatement.get(id);
   if (!existing) return null;
   if (existing.status !== "Recorded") {
     const error = new Error("Void expenses cannot be edited.");
     error.code = "EXPENSE_VOID";
     throw error;
   }
-  updateStatement.run({ ...existing, ...fields, id, updated_at: new Date().toISOString() });
-  return getExpense(id);
+  await updateStatement.run({ ...existing, ...fields, id, updated_at: new Date().toISOString() });
+  return await getExpense(id);
 }
 
-function voidExpense(id) {
-  const existing = getStatement.get(id);
+async function voidExpense(id) {
+  const existing = await getStatement.get(id);
   if (!existing) return null;
-  if (voidStatement.run(new Date().toISOString(), id).changes !== 1) {
+  if ((await voidStatement.run(new Date().toISOString(), id)).changes !== 1) {
     const error = new Error("This expense is already void.");
     error.code = "EXPENSE_VOID";
     throw error;
   }
-  return getExpense(id);
+  return await getExpense(id);
 }
 
-function deleteExpense(id) {
-  const expense = getExpense(id);
+async function deleteExpense(id) {
+  const expense = await getExpense(id);
   if (!expense) return null;
-  deleteStatement.run(id);
+  await deleteStatement.run(id);
   return expense;
 }
 
+// Mutations run atomically (see db.atomic).
 module.exports = {
   EXPENSE_CATEGORIES,
   EXPENSE_PAYMENT_METHODS,
   listExpenses,
   getExpense,
-  createExpense,
-  updateExpense,
-  voidExpense,
-  deleteExpense,
+  createExpense: db.atomic(createExpense),
+  updateExpense: db.atomic(updateExpense),
+  voidExpense: db.atomic(voidExpense),
+  deleteExpense: db.atomic(deleteExpense),
 };

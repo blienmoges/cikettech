@@ -15,7 +15,7 @@ const { date, isValidDate, money, oneOf, text } = require("../../utils/validatio
 const router = express.Router();
 const supplierExists = db.prepare("SELECT 1 FROM suppliers WHERE id = ?");
 
-function validate(body, existing) {
+async function validate(body, existing) {
   const errors = [];
   const values = {};
   const pick = (field) => (body[field] === undefined ? existing?.[field] : body[field]);
@@ -32,7 +32,7 @@ function validate(body, existing) {
   const reference = text(errors, pick("reference") ?? "", "Reference", { max: 200 });
   if (reference !== undefined) values.reference = reference;
   const supplierId = pick("supplier_id") || null;
-  if (supplierId !== null && (typeof supplierId !== "string" || !supplierExists.get(supplierId))) {
+  if (supplierId !== null && (typeof supplierId !== "string" || !await supplierExists.get(supplierId))) {
     errors.push("Supplier must be an existing supplier.");
   } else {
     values.supplier_id = supplierId;
@@ -40,46 +40,46 @@ function validate(body, existing) {
   return { errors, values };
 }
 
-router.get("/", (req, res) => {
+router.get("/", async (req, res) => {
   const fromDate = isValidDate(req.query.from) ? req.query.from : null;
   const toDate = isValidDate(req.query.to) ? req.query.to : null;
   const category = EXPENSE_CATEGORIES.includes(req.query.category) ? req.query.category : null;
-  res.json(listExpenses({ fromDate, toDate, category }));
+  res.json(await listExpenses({ fromDate, toDate, category }));
 });
 
-router.get("/meta", (req, res) => {
+router.get("/meta", async (req, res) => {
   res.json({ categories: EXPENSE_CATEGORIES, payment_methods: EXPENSE_PAYMENT_METHODS });
 });
 
-router.post("/", (req, res) => {
-  const { errors, values } = validate(req.body || {});
+router.post("/", async (req, res) => {
+  const { errors, values } = await validate(req.body || {});
   if (errors.length) return res.status(400).json({ error: "Validation failed.", details: errors });
-  res.status(201).json(createExpense(values, { actorEmail: req.user.email }));
+  res.status(201).json(await createExpense(values, { actorEmail: req.user.email }));
 });
 
-router.get("/:id", (req, res) => {
-  const expense = getExpense(req.params.id);
+router.get("/:id", async (req, res) => {
+  const expense = await getExpense(req.params.id);
   if (!expense) return res.status(404).json({ error: "Expense not found." });
   res.json(expense);
 });
 
-router.put("/:id", (req, res) => {
-  const existing = getExpense(req.params.id);
+router.put("/:id", async (req, res) => {
+  const existing = await getExpense(req.params.id);
   if (!existing) return res.status(404).json({ error: "Expense not found." });
-  const { errors, values } = validate(req.body || {}, existing);
+  const { errors, values } = await validate(req.body || {}, existing);
   if (errors.length) return res.status(400).json({ error: "Validation failed.", details: errors });
   try {
-    res.json(updateExpense(req.params.id, values));
+    res.json(await updateExpense(req.params.id, values));
   } catch (error) {
     if (error.code === "EXPENSE_VOID") return res.status(409).json({ error: error.message });
     throw error;
   }
 });
 
-router.patch("/:id/status", (req, res) => {
+router.patch("/:id/status", async (req, res) => {
   if (req.body?.status !== "Void") return res.status(400).json({ error: "Expenses can only be changed to Void." });
   try {
-    const expense = voidExpense(req.params.id);
+    const expense = await voidExpense(req.params.id);
     if (!expense) return res.status(404).json({ error: "Expense not found." });
     res.locals.auditAction = "VOID";
     res.json(expense);
@@ -89,11 +89,11 @@ router.patch("/:id/status", (req, res) => {
   }
 });
 
-router.delete("/:id", (req, res) => {
+router.delete("/:id", async (req, res) => {
   if (req.user?.role !== "Administrator") {
     return res.status(403).json({ error: "Only Administrators can delete expenses." });
   }
-  const expense = deleteExpense(req.params.id);
+  const expense = await deleteExpense(req.params.id);
   if (!expense) return res.status(404).json({ error: "Expense not found." });
   res.json({ message: "Deleted.", expense });
 });

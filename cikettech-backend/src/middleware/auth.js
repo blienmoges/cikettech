@@ -19,7 +19,7 @@ function verifyToken(token) {
 }
 
 /** Requires a valid bearer token on every request (any HTTP method). */
-function requireAuth(req, res, next) {
+async function requireAuth(req, res, next) {
   const header = req.headers.authorization || "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : null;
   if (!token) return res.status(401).json({ error: "Authentication required." });
@@ -29,7 +29,12 @@ function requireAuth(req, res, next) {
   } catch {
     return res.status(401).json({ error: "Invalid or expired session. Please log in again." });
   }
-  const user = findUser(claims.email);
+  let user;
+  try {
+    user = await findUser(claims.email);
+  } catch (error) {
+    return next(error);
+  }
   if (!user || !isRole(user.role)) {
     return res.status(401).json({ error: "Invalid or expired session. Please log in again." });
   }

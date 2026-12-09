@@ -1,4 +1,4 @@
-const { seedIfEmpty } = require("./index");
+const { onInit, seedIfEmpty } = require("./index");
 
 const products = require("../data/admin/products");
 const news = require("../data/admin/news");
@@ -9,15 +9,18 @@ const inquiries = require("../data/admin/inquiries");
 const knowledgeBase = require("../data/admin/knowledgeBase");
 const images = require("../data/admin/images");
 
+/** Queues the website-content seed data; it runs at database startup. */
 function seedAll() {
-  seedIfEmpty("products", products);
-  seedIfEmpty("news", news);
-  seedIfEmpty("projects", projects);
-  seedIfEmpty("awards", awards);
-  seedIfEmpty("downloads", downloads);
-  seedIfEmpty("inquiries", inquiries);
-  seedIfEmpty("knowledgeBase", knowledgeBase);
-  seedIfEmpty("images", images);
+  onInit(async () => {
+    await seedIfEmpty("products", products);
+    await seedIfEmpty("news", news);
+    await seedIfEmpty("projects", projects);
+    await seedIfEmpty("awards", awards);
+    await seedIfEmpty("downloads", downloads);
+    await seedIfEmpty("inquiries", inquiries);
+    await seedIfEmpty("knowledgeBase", knowledgeBase);
+    await seedIfEmpty("images", images);
+  });
 }
 
 module.exports = { seedAll };

@@ -285,12 +285,12 @@ function toItems(values) {
     .map((value) => ({ title: value.trim(), description: "" }));
 }
 
-function publishedAdminProducts(lang = "en") {
+async function publishedAdminProducts(lang = "en") {
   let rows = [];
   try {
     // Lazy require: the db module is only needed once a request arrives.
     const { db } = require("../db");
-    rows = db.prepare(`SELECT data FROM "products" ORDER BY seq ASC`).all();
+    rows = await db.prepare(`SELECT data FROM "products" ORDER BY seq ASC`).all();
   } catch {
     return []; // collection not created yet
   }
@@ -327,14 +327,14 @@ function publishedAdminProducts(lang = "en") {
     });
 }
 
-function listLocalizedProducts(lang) {
+async function listLocalizedProducts(lang) {
   const curated = getLocalizedProducts(lang).map(({ slug, name, summary, listImage }) => ({
     slug,
     name,
     summary,
     image: listImage,
   }));
-  const managed = publishedAdminProducts(lang).map(({ slug, name, summary, listImage, managed: isManaged }) => ({
+  const managed = (await publishedAdminProducts(lang)).map(({ slug, name, summary, listImage, managed: isManaged }) => ({
     slug,
     name,
     summary,
@@ -344,10 +344,10 @@ function listLocalizedProducts(lang) {
   return [...curated, ...managed];
 }
 
-function getLocalizedProductBySlug(slug, lang) {
+async function getLocalizedProductBySlug(slug, lang) {
   const product = getProductBySlug(slug);
   if (product) return localizeProduct(product, lang);
-  return publishedAdminProducts(lang).find((entry) => entry.slug === slug) || null;
+  return (await publishedAdminProducts(lang)).find((entry) => entry.slug === slug) || null;
 }
 
 module.exports = {
